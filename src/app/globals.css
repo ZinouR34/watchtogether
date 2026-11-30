@@ -1,26 +1,206 @@
 @import "tailwindcss";
+@import "tw-animate-css";
+@import "shadcn/tailwind.css";
 
-:root {
-  --background: #ffffff;
-  --foreground: #171717;
-}
+@custom-variant dark (&:is(.dark *));
 
+/*
+ * WatchTogether design tokens — a dark "screening room":
+ *   ink      #07070B  page background (near-black, blue-tinged)
+ *   charcoal #101017  surfaces / cards
+ *   graphite #16161F  raised surfaces, inputs
+ *   violet   #6D5DFC  primary accent ("projector light")
+ *   blue     #3F7BF5  secondary accent
+ *   tally    #FF4D5E  live / on-air indicator, destructive
+ */
 @theme inline {
   --color-background: var(--background);
   --color-foreground: var(--foreground);
-  --font-sans: var(--font-geist-sans);
+  --font-sans: var(--font-body);
   --font-mono: var(--font-geist-mono);
+  --font-heading: var(--font-display);
+  --font-display: var(--font-display);
+  --color-ring: var(--ring);
+  --color-input: var(--input);
+  --color-border: var(--border);
+  --color-destructive: var(--destructive);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-accent: var(--accent);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-muted: var(--muted);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-secondary: var(--secondary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-primary: var(--primary);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-popover: var(--popover);
+  --color-card-foreground: var(--card-foreground);
+  --color-card: var(--card);
+  --color-ink: var(--ink);
+  --color-charcoal: var(--charcoal);
+  --color-graphite: var(--graphite);
+  --color-violet: var(--violet);
+  --color-azure: var(--azure);
+  --color-tally: var(--tally);
+  --color-signal: var(--signal);
+  --radius-sm: calc(var(--radius) * 0.6);
+  --radius-md: calc(var(--radius) * 0.8);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) * 1.4);
+  --radius-2xl: calc(var(--radius) * 1.8);
+  --radius-3xl: calc(var(--radius) * 2.2);
+  --radius-4xl: calc(var(--radius) * 2.6);
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
+:root {
+  --ink: #07070b;
+  --charcoal: #101017;
+  --graphite: #16161f;
+  --violet: #6d5dfc;
+  --azure: #3f7bf5;
+  --tally: #ff4d5e;
+  --signal: #34d399;
+
+  --background: var(--ink);
+  --foreground: #ececf3;
+  --card: var(--charcoal);
+  --card-foreground: #ececf3;
+  --popover: #13131b;
+  --popover-foreground: #ececf3;
+  --primary: var(--violet);
+  --primary-foreground: #ffffff;
+  --secondary: #1b1b26;
+  --secondary-foreground: #ececf3;
+  --muted: #15151d;
+  --muted-foreground: #8e8ea0;
+  --accent: #1d1d29;
+  --accent-foreground: #ececf3;
+  --destructive: var(--tally);
+  --border: rgb(255 255 255 / 0.08);
+  --input: rgb(255 255 255 / 0.1);
+  --ring: #8b7dff;
+  --radius: 0.75rem;
+  color-scheme: dark;
+}
+
+@layer base {
+  * {
+    @apply border-border outline-ring/50;
+  }
+  body {
+    @apply bg-background text-foreground;
+    font-feature-settings: "ss01", "cv11";
+  }
+  button:not(:disabled),
+  [role="button"]:not(:disabled) {
+    cursor: pointer;
+  }
+  html {
+    @apply font-sans;
+  }
+  h1,
+  h2,
+  h3 {
+    text-wrap: balance;
+  }
+  ::selection {
+    background: color-mix(in oklab, var(--violet) 45%, transparent);
   }
 }
 
-body {
-  background: var(--background);
-  color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
+@layer utilities {
+  /* Wide display cut, like a film title card. */
+  .font-display {
+    font-family: var(--font-display);
+    font-stretch: 118%;
+    letter-spacing: -0.02em;
+  }
+  .text-gradient {
+    background: linear-gradient(100deg, #b9b0ff 0%, #8fb2ff 55%, #ececf3 100%);
+    -webkit-background-clip: text;
+    background-clip: text;
+    color: transparent;
+  }
+  .bg-brand-gradient {
+    background-image: linear-gradient(120deg, var(--violet), var(--azure));
+  }
+  .surface {
+    background: var(--charcoal);
+    border: 1px solid var(--border);
+  }
+  .tabular {
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+/* --- Signature: the projector glow -------------------------------------- */
+
+@keyframes film-drift {
+  0% {
+    background-position: 0% 40%;
+  }
+  50% {
+    background-position: 100% 60%;
+  }
+  100% {
+    background-position: 0% 40%;
+  }
+}
+
+@keyframes glow-breathe {
+  0%,
+  100% {
+    opacity: 0.55;
+  }
+  50% {
+    opacity: 0.8;
+  }
+}
+
+@keyframes rise-in {
+  from {
+    opacity: 0;
+    transform: translateY(14px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes tally-pulse {
+  0%,
+  100% {
+    box-shadow: 0 0 0 0 color-mix(in oklab, var(--tally) 60%, transparent);
+  }
+  50% {
+    box-shadow: 0 0 0 5px transparent;
+  }
+}
+
+.film {
+  background: linear-gradient(115deg, #1a103d, #3b2a8c 22%, #12345f 44%, #6d3a7a 63%, #1d4f8f 82%, #170f33);
+  background-size: 300% 300%;
+  animation: film-drift 18s ease-in-out infinite;
+}
+
+.glow-breathe {
+  animation: glow-breathe 9s ease-in-out infinite;
+}
+
+.rise-in {
+  animation: rise-in 0.7s cubic-bezier(0.2, 0.7, 0.2, 1) both;
+}
+
+.tally-dot {
+  animation: tally-pulse 2s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .film,
+  .glow-breathe,
+  .rise-in,
+  .tally-dot {
+    animation: none;
+  }
 }

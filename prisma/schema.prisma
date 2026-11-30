@@ -1,0 +1,110 @@
+// WatchTogether data model.
+// Active media streams are NOT stored here — LiveKit owns all real-time media.
+
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum RoomStatus {
+  ACTIVE
+  CLOSED
+  EXPIRED
+}
+
+enum ParticipantRole {
+  HOST
+  VIEWER
+}
+
+model User {
+  id             String   @id @default(cuid())
+  name           String   @db.VarChar(50)
+  /// Always stored lower-cased.
+  email          String   @unique @db.VarChar(254)
+  passwordHash   String
+  /// Avatar gradient key (see src/lib/avatar.ts). No user-supplied URLs are stored.
+  avatar         String?  @db.VarChar(32)
+  /// Incremented on password change / "sign out everywhere" to invalidate existing sessions.
+  sessionVersion Int      @default(0)
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  hostedRooms    Room[]            @relation("RoomHost")
+  participations RoomParticipant[]
+  messages       RoomMessage[]
+}
+
+model Room {
+  id              String     @id @default(cuid())
+  name            String     @db.VarChar(80)
+  hostId          String
+  /// Secret invitation token (128-bit, base64url). Regenerating it revokes old links.
+  inviteCode      String     @unique @db.VarChar(64)
+  /// true = invitation link required; false = any signed-in user with the room link may join.
+  isPrivate       Boolean    @default(true)
+  /// Maximum concurrent viewers in addition to the host (1–10).
+  maxParticipants Int        @default(10)
+  status          RoomStatus @default(ACTIVE)
+  /// Participant permissions (host-controlled).
+  allowChat       Boolean    @default(true)
+  allowViewerMic  Boolean    @default(true)
+  createdAt       DateTime   @default(now())
+  updatedAt       DateTime   @updatedAt
+  expiresAt       DateTime
+  closedAt        DateTime?
+
+  host         User              @relation("RoomHost", fields: [hostId], references: [id], onDelete: Cascade)
+  participants RoomParticipant[]
+  messages     RoomMessage[]
+
+  @@index([hostId, status])
+  @@index([status, expiresAt])
+}
+
+model RoomParticipant {
+  id       String          @id @default(cuid())
+  roomId   String
+  userId   String
+  role     ParticipantRole @default(VIEWER)
+  /// Host can revoke an individual viewer's microphone.
+  canSpeak Boolean         @default(true)
+  /// Set when the host removes the participant. Removed users cannot re-join.
+  removedAt DateTime?
+  joinedAt DateTime        @default(now())
+  /// Last time the participant left (null while present / never left).
+  leftAt   DateTime?
+
+  room Room @relation(fields: [roomId], references: [id], onDelete: Cascade)
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([roomId, userId])
+  @@index([userId, joinedAt])
+}
+
+model RoomMessage {
+  id        String   @id @default(cuid())
+  roomId    String
+  senderId  String
+  content   String   @db.VarChar(500)
+  createdAt DateTime @default(now())
+
+  room   Room @relation(fields: [roomId], references: [id], onDelete: Cascade)
+  sender User @relation(fields: [senderId], references: [id], onDelete: Cascade)
+
+  @@index([roomId, createdAt])
+  @@index([senderId, createdAt])
+}
+
+/// Fixed-window rate limiting shared across app instances.
+model RateLimitBucket {
+  key     String   @id @db.VarChar(200)
+  count   Int
+  resetAt DateTime
+
+  @@index([resetAt])
+}

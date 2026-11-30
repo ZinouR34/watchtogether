@@ -1,36 +1,97 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# WatchTogether
 
-## Getting Started
+Private watch parties with live screen sharing. A host creates a room, shares
+their screen (with system or tab audio where the browser supports it), and up to
+10 friends watch the same live stream through a private invitation link, with
+voice and text chat built in.
 
-First, run the development server:
+- **Live screen streaming** via `getDisplayMedia` → **LiveKit SFU** (one upstream
+  track, fan-out to viewers, simulcast + adaptive streaming). Presets: 480p, 720p,
+  1080p @ 30 fps; VP8 or H.264.
+- **Voice chat** with mute, device selection, speaking indicators, per-person volume,
+  host-controlled mic permissions.
+- **Real-time chat**, persisted and room-scoped, broadcast by the server.
+- **Private rooms**: invite links (rotatable), capacity 1–10 viewers, lifetimes
+  1–24 h, kick/ban, close room, automatic expiry and cleanup.
+- **Auth.js** credentials auth with revocable sessions; Postgres + Prisma 7.
+- Next.js 16 (App Router) · React 19 · TypeScript · Tailwind 4 · shadcn/ui · Lucide.
+
+Docs: [Architecture](docs/ARCHITECTURE.md) · [Deployment](docs/DEPLOYMENT.md) ·
+[Security](docs/SECURITY.md) · [Testing report](docs/TESTING.md)
+
+---
+
+## Quick start (local development)
+
+Prerequisites: **Node.js 24**, **Docker Desktop** (for Postgres + LiveKit), Chrome or Edge.
 
 ```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
+npm install                 # also generates the Prisma client
+npm run setup:env           # creates .env with random secrets (never committed)
+npm run infra:up            # Postgres on :5433, LiveKit on :7880/7881/7882
+npm run db:deploy           # apply migrations
+npm run dev                 # http://localhost:3000
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+Open http://localhost:3000, create an account, create a room, and open the invite
+link in another browser profile (or another computer — see below).
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+### Testing with other devices on your network
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+`LIVEKIT_NODE_IP` in `.env` defaults to `127.0.0.1`, which only works on the same
+machine. Set it to your LAN IP, set `NEXT_PUBLIC_LIVEKIT_URL=ws://<LAN-IP>:7880`,
+and restart (`npm run infra:up` and `npm run dev`). Note that browsers only allow
+screen capture and microphone access on **HTTPS or localhost**, so remote
+devices need HTTPS for the app (e.g. a TLS reverse proxy — see the deployment guide).
 
-## Learn More
+## Scripts
 
-To learn more about Next.js, take a look at the following resources:
+| Script | What it does |
+|---|---|
+| `npm run dev` / `build` / `start` | Next.js dev server / production build / production server |
+| `npm run lint` / `typecheck` | ESLint (incl. React Compiler rules) / `tsc --noEmit` |
+| `npm run setup:env` | Create `.env` from `.env.example` with generated secrets |
+| `npm run infra:up` / `infra:down` | Start/stop Postgres + LiveKit (docker compose) |
+| `npm run db:migrate` / `db:deploy` / `db:studio` | Prisma migrate dev / deploy / Studio |
+| `npm run test:unit` | Vitest unit tests (no services needed) |
+| `npm run test:integration` | Vitest integration tests against a real Postgres test DB |
+| `npm run test:e2e` | Playwright end-to-end tests (builds and serves the app on :3100) |
+| `npm run test:media` | Playwright real-media tests through the LiveKit SFU |
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+## Environment
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+See [`.env.example`](.env.example) for every variable with comments, and the
+[deployment guide](docs/DEPLOYMENT.md#2-environment-variables) for production
+values. Required: `APP_URL`, `DATABASE_URL`, `AUTH_SECRET`, `LIVEKIT_API_KEY`,
+`LIVEKIT_API_SECRET`, `LIVEKIT_URL`, `NEXT_PUBLIC_LIVEKIT_URL`.
 
-## Deploy on Vercel
+## Browser support
 
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
+Desktop **Chrome** and **Edge** (current versions) are the targets.
 
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+| Capability | Chrome / Edge (Windows, ChromeOS) | Chrome / Edge (macOS) | Firefox / Safari |
+|---|---|---|---|
+| Share screen / window / tab | ✓ | ✓ | screen & window only |
+| Share system audio (entire screen) | ✓ | ✗ (tab audio only) | ✗ |
+| Share tab audio | ✓ | ✓ | ✗ |
+| Watch, voice & text chat | ✓ | ✓ | ✓ (best effort) |
+
+## Known limitations
+
+- **1080p30 is a target, not a guarantee.** WebRTC congestion control lowers
+  resolution/frame rate when the host's upload or CPU can't keep up; viewers on
+  slow links receive the lower simulcast layer. The stage badge shows the real,
+  measured resolution / fps / bitrate.
+- **System audio depends on OS and browser** (see table). Window sharing never
+  includes audio. The app warns the host when no audio was captured.
+- **DRM-protected video** (e.g. some streaming services) appears black when
+  shared; this browser protection is respected and never bypassed. Only share
+  content you are authorised to share.
+- The host's own speaker output: when sharing the *entire screen* with system
+  audio, the app requests `restrictOwnAudio` so the voice chat isn't re-captured;
+  browsers without that constraint may echo voices back — prefer sharing a tab or
+  wearing headphones.
+- Changing quality or codec while live re-publishes the track (≈1 s interruption).
+- Remote devices need HTTPS for capture/mic (browser security requirement).
+- English only today; the i18n layer is ready for French and Arabic (RTL).
+- See [Security](docs/SECURITY.md#audit-findings--decisions) for accepted security trade-offs.
