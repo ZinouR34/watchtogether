@@ -61,6 +61,12 @@ const nextConfig: NextConfig = {
       },
     },
   },
+  experimental: {
+    // Next's built-in MCP endpoint also writes every browser console line to
+    // .next/dev/logs/next-development.log. In this project that write re-triggered
+    // a dev recompile + full page reload on every load (endless refresh loop).
+    mcpServer: false,
+  },
   async headers() {
     return [{ source: "/:path*", headers: securityHeaders }];
   },
