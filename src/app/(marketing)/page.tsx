@@ -7,7 +7,10 @@ import { Button } from "@/components/ui/button";
 import { getCurrentUser } from "@/lib/auth/session";
 import { MAX_VIEWERS } from "@/lib/constants";
 import { format, getDictionary } from "@/lib/i18n";
-import { estimatedUploadMbps, QUALITY_ORDER, QUALITY_PRESETS } from "@/lib/streaming/presets";
+import { estimatedUploadMbps, FRAME_RATES, QUALITY_ORDER, resolvePreset } from "@/lib/streaming/presets";
+
+const MIN_FPS = FRAME_RATES[0];
+const MAX_FPS = FRAME_RATES[FRAME_RATES.length - 1];
 
 const featureIcons = [MonitorUp, Lock, Mic, MessageSquareText, Gauge, SlidersHorizontal];
 
@@ -121,15 +124,18 @@ export default async function LandingPage() {
                 </thead>
                 <tbody className="font-mono text-[13px]">
                   {QUALITY_ORDER.map((id) => {
-                    const preset = QUALITY_PRESETS[id];
+                    const low = resolvePreset(id, MIN_FPS);
+                    const high = resolvePreset(id, MAX_FPS);
                     return (
                       <tr key={id} className="border-b border-white/[0.05] last:border-0">
-                        <td className="px-5 py-4 font-sans font-semibold">{preset.label}</td>
+                        <td className="px-5 py-4 font-sans font-semibold">{low.label}</td>
                         <td className="tabular px-5 py-4 text-muted-foreground">
-                          {preset.width}×{preset.height} @ {preset.fps}
+                          {low.width}×{low.height} @ {MIN_FPS}–{MAX_FPS}
                         </td>
-                        <td className="tabular px-5 py-4 text-muted-foreground">~{estimatedUploadMbps(preset)} Mbps</td>
-                        <td className="px-5 py-4 font-sans text-muted-foreground">{preset.bestFor}</td>
+                        <td className="tabular px-5 py-4 text-muted-foreground">
+                          ~{estimatedUploadMbps(low)}–{estimatedUploadMbps(high)} Mbps
+                        </td>
+                        <td className="px-5 py-4 font-sans text-muted-foreground">{low.bestFor}</td>
                       </tr>
                     );
                   })}

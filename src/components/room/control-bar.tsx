@@ -14,6 +14,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { AudioSettingsPopover } from "@/components/streaming/audio-settings-popover";
+import { DesktopSharePicker } from "@/components/streaming/desktop-share-picker";
 import { QualityPopover } from "@/components/streaming/quality-popover";
 import { ApiError, apiFetch } from "@/lib/api/client";
 import { useT } from "@/lib/i18n/client";
@@ -61,6 +62,7 @@ export function ControlBar() {
               </ControlButton>
             )}
             <QualityPopover share={share} />
+            <DesktopSharePicker share={share} />
             <span className="mx-1 hidden h-6 w-px bg-white/10 sm:block" aria-hidden="true" />
           </>
         )}

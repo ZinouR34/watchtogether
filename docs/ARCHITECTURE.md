@@ -76,6 +76,7 @@ src/
   types/         DTOs shared by server and client
 prisma/          schema + migrations
 tests/           unit, integration, e2e, media
+desktop/         Electron desktop app (own package; see DESKTOP.md)
 ```
 
 ## Request & authorization flow
@@ -113,15 +114,25 @@ packets are accepted.
   `systemAudio: "include"`, `restrictOwnAudio` (keeps the call's own audio out of the
   capture), `contentHint = "motion"` (film-optimised encoding).
 - Publish: `LocalVideoTrack` + `LocalAudioTrack` published with
-  `lib/streaming/publish-options.ts` — VP8 (default) or H.264, simulcast layers
-  (1080p preset → 1080p@5 Mbps + 540p@1.2 Mbps; 720p → 720p + 360p), stereo Opus
-  music preset without DTX for the stream audio, `maintain-framerate` degradation.
+  `lib/streaming/publish-options.ts`. A stream is a resolution preset (480p/720p/1080p)
+  at 30, 60 or 120 fps (`resolvePreset`: top-layer bitrate ×1 / ×1.6 / ×2.4, e.g.
+  1080p 5 / 8 / 12 Mbps). Codec "auto" = VP8, or H.264 above 30 fps when
+  `mediaCapabilities` reports a power-efficient (GPU) H.264 encoder
+  (`lib/streaming/hardware.ts`). Simulcast adds a ≤30 fps lower layer (1080p → 540p,
+  720p → 360p) except for H.264 above 30 fps, which goes out as one layer because
+  Chromium encodes H.264 simulcast in software. Degradation: `maintain-framerate` at
+  30 fps, `maintain-resolution` at 60/120 fps. Stereo Opus music preset without DTX
+  for the stream audio.
 - Distribution: `dynacast` (host stops encoding unused layers) and
   `adaptiveStream` (each viewer subscribes to the layer that fits its player size;
   fullscreen switches up automatically).
 - Quality switch while live: capture is re-constrained via `applyConstraints` and
   the video track is re-published with the new encoding (≈1 s blip).
 - Pause/resume: the tracks are muted/unmuted (viewers see a paused overlay).
+- Desktop app: when `window.watchTogetherDesktop` exists the host gets the app's own
+  picker (screens, windows, the Theater) instead of the browser's; the choice is armed
+  in the desktop shell and the same `getDisplayMedia()` call runs. See
+  [DESKTOP.md](DESKTOP.md).
 - Stats: the badge on the stage shows *measured* WebRTC stats (resolution, fps,
   bitrate, encoder limitation reason), not the requested preset.
 

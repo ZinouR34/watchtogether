@@ -7,7 +7,12 @@ voice and text chat built in.
 
 - **Live screen streaming** via `getDisplayMedia` → **LiveKit SFU** (one upstream
   track, fan-out to viewers, simulcast + adaptive streaming). Presets: 480p, 720p,
-  1080p @ 30 fps; VP8 or H.264.
+  1080p at **30, 60 or 120 fps**; VP8 or H.264 ("Auto" picks the GPU H.264 encoder
+  when the machine has one).
+- **Windows desktop app** ([desktop/](desktop/), Electron): native screen/window
+  picker with system audio, and the **Theater** — plays a movie file or website
+  inside the app and streams it directly at up to the display's refresh rate, with
+  only the movie's sound (no voice-chat echo). See [Desktop app](docs/DESKTOP.md).
 - **Voice chat** with mute, device selection, speaking indicators, per-person volume,
   host-controlled mic permissions.
 - **Real-time chat**, persisted and room-scoped, broadcast by the server.
@@ -16,8 +21,8 @@ voice and text chat built in.
 - **Auth.js** credentials auth with revocable sessions; Postgres + Prisma 7.
 - Next.js 16 (App Router) · React 19 · TypeScript · Tailwind 4 · shadcn/ui · Lucide.
 
-Docs: [Architecture](docs/ARCHITECTURE.md) · [Deployment](docs/DEPLOYMENT.md) ·
-[Security](docs/SECURITY.md) · [Testing report](docs/TESTING.md)
+Docs: [Architecture](docs/ARCHITECTURE.md) · [Desktop app](docs/DESKTOP.md) ·
+[Deployment](docs/DEPLOYMENT.md) · [Security](docs/SECURITY.md) · [Testing report](docs/TESTING.md)
 
 ---
 
@@ -55,6 +60,18 @@ link in another browser profile (or another computer — see below).
 Your computer must stay on with `npm run share` running for the whole party. The public
 address changes every time you start it, so send a fresh invite link each time.
 
+### Desktop app (Windows)
+
+```bash
+npm run desktop:install     # once: Electron + build tools (desktop/node_modules)
+npm run desktop             # start the app; paste your server address or an invite link
+npm run desktop:dev         # same, pointed at http://localhost:3000
+```
+
+Hosts get the in-app share picker and the Theater (best quality for movies). Building an
+installer (`npm run desktop:dist`) needs code signing to run on PCs with Windows Smart App
+Control — see [docs/DESKTOP.md](docs/DESKTOP.md#packaging).
+
 ### Testing with other devices on your network
 
 `LIVEKIT_NODE_IP` in `.env` defaults to `127.0.0.1`, which only works on the same
@@ -76,6 +93,8 @@ devices need HTTPS for the app (e.g. a TLS reverse proxy — see the deployment 
 | `npm run test:integration` | Vitest integration tests against a real Postgres test DB |
 | `npm run test:e2e` | Playwright end-to-end tests (builds and serves the app on :3100) |
 | `npm run test:media` | Playwright real-media tests through the LiveKit SFU |
+| `npm run desktop` / `desktop:dev` | Desktop app (connect screen) / desktop app on localhost:3000 |
+| `npm run desktop:install` / `desktop:dist` | Install the desktop app's tooling / build the Windows installer |
 
 ## Environment
 
@@ -97,10 +116,12 @@ Desktop **Chrome** and **Edge** (current versions) are the targets.
 
 ## Known limitations
 
-- **1080p30 is a target, not a guarantee.** WebRTC congestion control lowers
-  resolution/frame rate when the host's upload or CPU can't keep up; viewers on
-  slow links receive the lower simulcast layer. The stage badge shows the real,
-  measured resolution / fps / bitrate.
+- **Resolution and frame rate are targets, not guarantees.** WebRTC congestion control
+  lowers resolution (30 fps) or frame rate (60/120 fps) when the host's upload, CPU or
+  GPU can't keep up; viewers on slow links receive the lower simulcast layer where one
+  is sent. Capture can't exceed the display's refresh rate, and films are 24–30 fps
+  anyway. The stage badge shows the real, measured resolution / fps / bitrate —
+  measured numbers for the desktop app are in [docs/DESKTOP.md](docs/DESKTOP.md#measured-performance).
 - **System audio depends on OS and browser** (see table). Window sharing never
   includes audio. The app warns the host when no audio was captured.
 - **DRM-protected video** (e.g. some streaming services) appears black when

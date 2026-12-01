@@ -1,0 +1,64 @@
+:root {
+  color-scheme: dark;
+  font-family: "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system, sans-serif;
+}
+
+html,
+body {
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  overflow: hidden;
+  background: #000;
+  color: #ececf3;
+}
+
+video {
+  display: block;
+  width: 100%;
+  height: 100%;
+  background: #000;
+  object-fit: contain;
+}
+
+.title {
+  position: fixed;
+  top: 0;
+  right: 0;
+  left: 0;
+  padding: 14px 18px 28px;
+  background: linear-gradient(rgb(0 0 0 / 0.7), transparent);
+  font-size: 14px;
+  font-weight: 500;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.3s;
+}
+
+body.active .title {
+  opacity: 1;
+}
+
+body.active {
+  cursor: default;
+}
+
+body:not(.active) {
+  cursor: none;
+}
+
+.error {
+  position: fixed;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  padding: 24px;
+  background: #000;
+  font-size: 15px;
+  line-height: 1.6;
+  text-align: center;
+}
+
+.error[hidden] {
+  display: none;
+}

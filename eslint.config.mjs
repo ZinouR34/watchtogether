@@ -12,6 +12,8 @@ const eslintConfig = defineConfig([
     "out/**",
     "build/**",
     "next-env.d.ts",
+    // The desktop app has its own TypeScript build (desktop/tsconfig.json).
+    "desktop/**",
   ]),
 ]);
 

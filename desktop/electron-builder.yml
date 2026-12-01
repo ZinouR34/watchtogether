@@ -1,0 +1,55 @@
+# Packaging for the WatchTogether desktop app — `npm run dist` (from desktop/).
+appId: app.watchtogether.desktop
+productName: WatchTogether
+copyright: Copyright © 2026 WatchTogether
+directories:
+  output: release
+  buildResources: static
+files:
+  - package.json
+  - dist/**/*.js
+  - "!dist/**/*.test.js"
+  - static/**
+asar: true
+
+# Hardening: the packaged binary cannot be turned into a generic Node runtime,
+# cookies are encrypted at rest and the app only loads its own signed-off asar.
+electronFuses:
+  runAsNode: false
+  enableCookieEncryption: true
+  enableNodeOptionsEnvironmentVariable: false
+  enableNodeCliInspectArguments: false
+  enableEmbeddedAsarIntegrityValidation: true
+  onlyLoadAppFromAsar: true
+
+# Unsigned builds: Windows SmartScreen warns on first run, and PCs with Smart App
+# Control enforced refuse to run them at all (the NSIS step even fails to build
+# there). Configure signing (e.g. win.azureSignOptions) before distributing.
+win:
+  target:
+    - target: nsis
+      arch: [x64]
+  icon: static/icon.png
+
+nsis:
+  artifactName: WatchTogether-Setup-${version}.${ext}
+  oneClick: false
+  perMachine: false
+  allowToChangeInstallationDirectory: true
+  createDesktopShortcut: always
+  createStartMenuShortcut: true
+  shortcutName: WatchTogether
+  uninstallDisplayName: WatchTogether
+
+mac:
+  target: dmg
+  category: public.app-category.entertainment
+  icon: static/icon.png
+  extendInfo:
+    NSMicrophoneUsageDescription: WatchTogether uses the microphone for voice chat during watch parties.
+    NSScreenCaptureUsageDescription: WatchTogether shares your screen with the people in your watch party.
+
+linux:
+  target: AppImage
+  category: AudioVideo
+  icon: static/icon.png

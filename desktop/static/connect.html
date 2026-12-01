@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'none'; form-action 'none'; base-uri 'none'"
+    />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>WatchTogether</title>
+    <link rel="stylesheet" href="connect.css" />
+  </head>
+  <body>
+    <main class="shell">
+      <header class="brand">
+        <img src="icon.png" alt="" width="40" height="40" />
+        <span>WatchTogether</span>
+      </header>
+
+      <section class="card" aria-labelledby="title">
+        <h1 id="title">Join a watch party</h1>
+        <p class="lead">Paste the address of a WatchTogether server, or an invite link from your host.</p>
+
+        <form id="connect-form" novalidate>
+          <label for="server-input" class="sr-only">Server address or invite link</label>
+          <div class="field">
+            <input
+              id="server-input"
+              name="server"
+              type="text"
+              inputmode="url"
+              autocomplete="url"
+              spellcheck="false"
+              placeholder="https://your-party.trycloudflare.com"
+              autofocus
+              required
+            />
+            <button id="connect-button" type="submit">Connect</button>
+          </div>
+          <p id="error" class="error" role="alert" hidden></p>
+        </form>
+
+        <div id="recent" class="recent" hidden>
+          <h2>Recent</h2>
+          <ul id="recent-list"></ul>
+        </div>
+      </section>
+
+      <footer class="hint">
+        <p>
+          Hosting from this computer? Run <code>npm run share</code> in the WatchTogether folder and paste the
+          <code>https://</code> address it prints.
+        </p>
+        <p id="version" class="version"></p>
+      </footer>
+    </main>
+    <script src="../dist/renderer/connect.js"></script>
+  </body>
+</html>

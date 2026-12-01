@@ -3,26 +3,35 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { LocalAudioTrack, LocalVideoTrack, RoomEvent, type Room } from "livekit-client";
 import { toast } from "sonner";
+import { useDesktopBridge } from "@/lib/desktop/bridge";
 import { useT } from "@/lib/i18n/client";
 import { captureScreen, checkScreenCaptureSupport, type CapturedScreen } from "@/lib/streaming/capture";
+import { detectHardwareH264 } from "@/lib/streaming/hardware";
 import { classifyMediaError, screenShareErrorMessage } from "@/lib/streaming/media-errors";
 import {
   DEFAULT_CODEC,
+  DEFAULT_FRAME_RATE,
   DEFAULT_QUALITY,
   DEFAULT_SURFACE,
+  isCodecPreference,
+  isFrameRate,
   isQualityId,
-  QUALITY_PRESETS,
   rescaleConstraints,
+  resolveCodec,
+  resolvePreset,
+  type CodecPreference,
+  type FrameRate,
   type PreferredSurface,
   type QualityId,
-  type VideoCodecId,
 } from "@/lib/streaming/presets";
 import { screenAudioPublishOptions, screenVideoPublishOptions } from "@/lib/streaming/publish-options";
 import { useLocalStorageState } from "./use-local-storage-state";
 
 export type ShareStatus = "idle" | "starting" | "live" | "paused";
 
-const isCodec = (v: unknown): v is VideoCodecId => v === "vp8" || v === "h264";
+/** What the host picked in the desktop app's share picker. */
+export type DesktopShareChoice = { kind: "source"; sourceId: string; sourceKind: "screen" | "window" } | { kind: "theater" };
+
 const isSurface = (v: unknown): v is PreferredSurface => v === "monitor" || v === "window" || v === "browser";
 const isBool = (v: unknown): v is boolean => typeof v === "boolean";
 
@@ -30,21 +39,31 @@ type Active = { capture: CapturedScreen; video: LocalVideoTrack; audio: LocalAud
 
 /**
  * Host-side screen sharing controller: capture via getDisplayMedia, publish one
- * screen (+ optional system audio) track to the SFU, pause/resume, live quality
- * and codec switching, and full cleanup on stop / browser "Stop sharing" / disconnect.
+ * screen (+ optional system audio) track to the SFU, pause/resume, live quality,
+ * frame-rate and codec switching, and full cleanup on stop / "Stop sharing" /
+ * disconnect.
+ *
+ * In a browser the browser's own picker chooses the source. In the desktop app
+ * (`desktop` bridge present) `start()` opens the app's picker instead; the
+ * choice is armed in the desktop shell, then the same getDisplayMedia() call runs.
  */
 export function useScreenShare(room: Room) {
   const t = useT();
+  const desktop = useDesktopBridge();
   const [quality, setQualityPref] = useLocalStorageState<QualityId>("wt.quality", DEFAULT_QUALITY, isQualityId);
-  const [codec, setCodecPref] = useLocalStorageState<VideoCodecId>("wt.codec", DEFAULT_CODEC, isCodec);
+  const [fps, setFpsPref] = useLocalStorageState<FrameRate>("wt.fps", DEFAULT_FRAME_RATE, isFrameRate);
+  const [codec, setCodecPref] = useLocalStorageState<CodecPreference>("wt.codec", DEFAULT_CODEC, isCodecPreference);
   const [surface, setSurface] = useLocalStorageState<PreferredSurface>("wt.surface", DEFAULT_SURFACE, isSurface);
   const [shareAudio, setShareAudio] = useLocalStorageState<boolean>("wt.shareAudio", true, isBool);
   const [status, setStatusState] = useState<ShareStatus>("idle");
   const [switching, setSwitching] = useState(false);
   const [hasAudio, setHasAudio] = useState(false);
-  /** What the host actually picked in the browser's picker ("browser" | "window" | "monitor"). */
+  const [pickerOpen, setPickerOpen] = useState(false);
+  /** What the host actually captured ("browser" | "window" | "monitor"); the desktop Theater reports "browser". */
   const [capturedSurface, setCapturedSurface] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  /** GPU H.264 encoder available? Decides what the "auto" codec picks above 30 fps. */
+  const [hardwareH264, setHardwareH264] = useState(false);
   const activeRef = useRef<Active | null>(null);
   const busyRef = useRef(false);
   const statusRef = useRef<ShareStatus>("idle");
@@ -52,6 +71,14 @@ export function useScreenShare(room: Room) {
   const setStatus = useCallback((next: ShareStatus) => {
     statusRef.current = next;
     setStatusState(next);
+  }, []);
+
+  useEffect(() => {
+    let alive = true;
+    void detectHardwareH264().then((supported) => alive && setHardwareH264(supported));
+    return () => {
+      alive = false;
+    };
   }, []);
 
   const releaseCapture = useCallback((active: Active) => {
@@ -73,18 +100,23 @@ export function useScreenShare(room: Room) {
     releaseCapture(active);
   }, [room, releaseCapture, setStatus]);
 
-  /** Stop the current share and reopen the picker pre-set to another source type. */
+  /** Stop the current share and pick another source (browser: pre-set to `next`). */
   const switchSource = useCallback(
     async (next: PreferredSurface) => {
       await stop();
+      if (desktop) {
+        setPickerOpen(true);
+        return;
+      }
       setSurface(next);
       await startRef.current(next);
     },
-    [setSurface, stop],
+    [desktop, setSurface, stop],
   );
 
-  const start = useCallback(
-    async (surfaceOverride?: PreferredSurface) => {
+  /** Capture with `capture()`, then publish the tracks to the room. */
+  const begin = useCallback(
+    async (capture: () => Promise<CapturedScreen>) => {
       if (busyRef.current || activeRef.current) return;
       setError(null);
       const support = checkScreenCaptureSupport();
@@ -95,9 +127,9 @@ export function useScreenShare(room: Room) {
 
       busyRef.current = true;
       setStatus("starting");
-      let capture: CapturedScreen;
+      let captured: CapturedScreen;
       try {
-        capture = await captureScreen(QUALITY_PRESETS[quality], surfaceOverride ?? surface, shareAudio);
+        captured = await capture();
       } catch (err) {
         busyRef.current = false;
         setStatus("idle");
@@ -106,30 +138,34 @@ export function useScreenShare(room: Room) {
       }
 
       const active: Active = {
-        capture,
-        video: new LocalVideoTrack(capture.video, undefined, true),
-        audio: capture.audio ? new LocalAudioTrack(capture.audio, undefined, true) : null,
+        capture: captured,
+        video: new LocalVideoTrack(captured.video, undefined, true),
+        audio: captured.audio ? new LocalAudioTrack(captured.audio, undefined, true) : null,
       };
       activeRef.current = active;
-      // The browser's own "Stop sharing" button ends the capture track.
-      capture.video.addEventListener("ended", () => void stop(), { once: true });
+      // The browser's "Stop sharing" button, or closing the desktop Theater, ends the capture.
+      captured.video.addEventListener("ended", () => void stop(), { once: true });
 
       try {
-        await room.localParticipant.publishTrack(active.video, screenVideoPublishOptions(QUALITY_PRESETS[quality], codec));
+        const preset = resolvePreset(quality, fps);
+        await room.localParticipant.publishTrack(active.video, screenVideoPublishOptions(preset, resolveCodec(codec, fps, hardwareH264)));
         if (active.audio) await room.localParticipant.publishTrack(active.audio, screenAudioPublishOptions);
         setHasAudio(!!active.audio);
-        setCapturedSurface(capture.surface ?? null);
+        setCapturedSurface(captured.surface ?? null);
         setStatus("live");
-        if (capture.surface === "window") {
-          // Window capture on Windows/macOS usually misses hardware-accelerated video
-          // (frozen or black player, ~1 fps) and never carries audio.
-          toast.warning(t.controls.windowShareWarning, {
+        if (captured.surface === "window") {
+          // Window capture often misses hardware-accelerated video (frozen or black
+          // player, ~1 fps) and, in browsers, never carries audio.
+          toast.warning(desktop ? t.desktop.windowShareWarning : t.controls.windowShareWarning, {
             id: "window-share-warning",
             duration: 30_000,
-            action: { label: t.controls.switchToTab, onClick: () => void switchSource("browser") },
+            action: {
+              label: desktop ? t.desktop.useTheater : t.controls.switchToTab,
+              onClick: () => void switchSource("browser"),
+            },
           });
         } else if (shareAudio && !active.audio) {
-          toast.warning(t.controls.noSystemAudio, { duration: 12_000 });
+          toast.warning(desktop ? t.desktop.shareSoundUnavailable : t.controls.noSystemAudio, { duration: 12_000 });
         }
       } catch (err) {
         console.error("[screen-share] publish failed", err);
@@ -139,7 +175,37 @@ export function useScreenShare(room: Room) {
         busyRef.current = false;
       }
     },
-    [codec, quality, room, setStatus, shareAudio, stop, surface, switchSource, t],
+    [codec, desktop, fps, hardwareH264, quality, room, setStatus, shareAudio, stop, switchSource, t],
+  );
+
+  const start = useCallback(
+    async (surfaceOverride?: PreferredSurface) => {
+      if (desktop) {
+        setError(null);
+        setPickerOpen(true);
+        return;
+      }
+      await begin(() => captureScreen(resolvePreset(quality, fps), surfaceOverride ?? surface, shareAudio));
+    },
+    [begin, desktop, fps, quality, shareAudio, surface],
+  );
+
+  /** Desktop app: share what the host picked in the app's own picker. */
+  const startDesktop = useCallback(
+    async (choice: DesktopShareChoice) => {
+      if (!desktop) return;
+      setPickerOpen(false);
+      await begin(async () => {
+        await desktop.selectCaptureSource(
+          choice.kind === "theater"
+            ? { kind: "theater", audio: shareAudio }
+            : { kind: "source", sourceId: choice.sourceId, audio: shareAudio },
+        );
+        const hint: PreferredSurface = choice.kind === "theater" ? "browser" : choice.sourceKind === "window" ? "window" : "monitor";
+        return captureScreen(resolvePreset(quality, fps), hint, shareAudio);
+      });
+    },
+    [begin, desktop, fps, quality, shareAudio],
   );
 
   useEffect(() => {
@@ -162,19 +228,19 @@ export function useScreenShare(room: Room) {
 
   /** Re-scale the capture and republish the video track with the new encoding. */
   const republish = useCallback(
-    async (nextQuality: QualityId, nextCodec: VideoCodecId) => {
+    async (nextQuality: QualityId, nextFps: FrameRate, nextCodec: CodecPreference) => {
       const active = activeRef.current;
       if (!active || busyRef.current) return;
       busyRef.current = true;
       setSwitching(true);
       const wasPaused = statusRef.current === "paused";
       try {
-        const preset = QUALITY_PRESETS[nextQuality];
+        const preset = resolvePreset(nextQuality, nextFps);
         await active.capture.video.applyConstraints(rescaleConstraints(preset)).catch(() => undefined);
         await room.localParticipant.unpublishTrack(active.video, false);
         const next = new LocalVideoTrack(active.capture.video, undefined, true);
         active.video = next;
-        await room.localParticipant.publishTrack(next, screenVideoPublishOptions(preset, nextCodec));
+        await room.localParticipant.publishTrack(next, screenVideoPublishOptions(preset, resolveCodec(nextCodec, nextFps, hardwareH264)));
         if (wasPaused) await next.mute();
       } catch (err) {
         console.error("[screen-share] quality switch failed", err);
@@ -185,23 +251,31 @@ export function useScreenShare(room: Room) {
         setSwitching(false);
       }
     },
-    [room, stop, t],
+    [hardwareH264, room, stop, t],
   );
 
   const setQuality = useCallback(
     (next: QualityId) => {
       setQualityPref(next);
-      if (activeRef.current) void republish(next, codec);
+      if (activeRef.current) void republish(next, fps, codec);
     },
-    [codec, republish, setQualityPref],
+    [codec, fps, republish, setQualityPref],
+  );
+
+  const setFps = useCallback(
+    (next: FrameRate) => {
+      setFpsPref(next);
+      if (activeRef.current) void republish(quality, next, codec);
+    },
+    [codec, quality, republish, setFpsPref],
   );
 
   const setCodec = useCallback(
-    (next: VideoCodecId) => {
+    (next: CodecPreference) => {
       setCodecPref(next);
-      if (activeRef.current) void republish(quality, next);
+      if (activeRef.current) void republish(quality, fps, next);
     },
-    [quality, republish, setCodecPref],
+    [fps, quality, republish, setCodecPref],
   );
 
   // If the room disconnects, LiveKit drops publications; release the capture too.
@@ -233,19 +307,30 @@ export function useScreenShare(room: Room) {
     status,
     switching,
     quality,
+    fps,
     codec,
+    /** The codec actually used for `codec` at the current frame rate. */
+    effectiveCodec: resolveCodec(codec, fps, hardwareH264),
+    /** Whether H.264 is encoded on the GPU here (decides what "auto" picks). */
+    hardwareH264,
     surface,
     capturedSurface,
     shareAudio,
     hasAudio,
     error,
+    /** Desktop app bridge (null in a browser). */
+    desktop,
+    pickerOpen,
+    setPickerOpen,
     clearError: () => setError(null),
     start: () => start(),
+    startDesktop,
     stop,
     pause,
     resume,
     switchSource,
     setQuality,
+    setFps,
     setCodec,
     setSurface,
     setShareAudio,

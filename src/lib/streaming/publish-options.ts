@@ -1,24 +1,41 @@
 import { AudioPresets, Track, VideoPreset, type TrackPublishOptions } from "livekit-client";
-import type { QualityPreset, VideoCodecId } from "./presets";
+import { usesSimulcast, type QualityPreset, type VideoCodecId } from "./presets";
 
 /**
  * LiveKit publish options for the host's screen track. One track goes to the SFU,
  * which forwards it to every viewer (no mesh). Simulcast layers let the SFU pick
  * a lower layer per viewer when their bandwidth drops (adaptive bitrate), while
- * dynacast pauses layers nobody is watching.
+ * dynacast pauses layers nobody is watching. High-frame-rate H.264 is published
+ * as a single layer so it stays on the GPU encoder (see `usesSimulcast`).
  */
 export function screenVideoPublishOptions(preset: QualityPreset, codec: VideoCodecId): TrackPublishOptions {
-  const layers = preset.simulcastLayers.map((l) => new VideoPreset(l.width, l.height, l.maxBitrate, l.fps, "medium"));
+  const simulcast = usesSimulcast(preset, codec);
+  const layers = simulcast
+    ? preset.simulcastLayers.map((l) => new VideoPreset(l.width, l.height, l.maxBitrate, l.fps, "medium"))
+    : [];
   return {
     source: Track.Source.ScreenShare,
     name: "screen",
     videoCodec: codec,
-    simulcast: layers.length > 0,
+    simulcast,
     screenShareEncoding: { maxBitrate: preset.maxBitrate, maxFramerate: preset.fps, priority: "high" },
     screenShareSimulcastLayers: layers,
-    // Films: keep motion smooth and let resolution drop first under pressure.
-    degradationPreference: "maintain-framerate",
+    degradationPreference: degradationFor(preset),
   };
+}
+
+/**
+ * What WebRTC sacrifices when bandwidth or encoder time runs short.
+ *
+ * - 30 fps: keep motion smooth, let resolution drop first (film default).
+ * - 60/120 fps: keep the resolution and let the frame rate float. Measured: with
+ *   "maintain-framerate" a 120 fps stream collapses to ~320×180 while bandwidth
+ *   estimation ramps up and climbs back very slowly; "balanced" was worse
+ *   (180p at 10 fps). Keeping resolution gives a sharp 1080p that gets smoother
+ *   as the connection allows.
+ */
+export function degradationFor(preset: QualityPreset): RTCDegradationPreference {
+  return preset.fps > 30 ? "maintain-resolution" : "maintain-framerate";
 }
 
 /** Stereo, high-bitrate Opus without DTX/noise processing — this is film audio, not speech. */

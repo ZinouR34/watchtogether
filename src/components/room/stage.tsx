@@ -149,10 +149,12 @@ function ScreenView({
           data-testid="choppy-hint"
           className="absolute inset-x-3 bottom-3 me-14 flex flex-wrap items-center gap-x-3 gap-y-2 rounded-xl border border-amber-400/30 bg-black/75 px-3 py-2.5 text-[13px] text-amber-100 backdrop-blur @lg:inset-x-4 @lg:bottom-4"
         >
-          <span className="min-w-0 flex-1">{format(t.room.choppyStream, { fps: frozenFps })}</span>
+          <span className="min-w-0 flex-1">
+            {format(share.desktop ? t.room.choppyStreamDesktop : t.room.choppyStream, { fps: frozenFps })}
+          </span>
           <Button size="sm" variant="secondary" onClick={() => void share.switchSource("browser")}>
             <AppWindow data-icon="inline-start" />
-            {t.controls.switchToTab}
+            {share.desktop ? t.desktop.useTheater : t.controls.switchToTab}
           </Button>
         </div>
       )}
@@ -177,7 +179,9 @@ function EmptyStage({ hostPresent }: { hostPresent: boolean }) {
           <MonitorUp className="size-7" />
         </span>
         <h2 className="font-display relative text-base font-bold @lg:mt-5 @lg:text-xl @3xl:text-2xl">{t.room.startSharingPrompt}</h2>
-        <p className="relative mt-2 hidden max-w-md text-sm text-muted-foreground @lg:block">{t.room.startSharingBody}</p>
+        <p className="relative mt-2 hidden max-w-md text-sm text-muted-foreground @lg:block">
+          {share.desktop ? t.room.startSharingBodyDesktop : t.room.startSharingBody}
+        </p>
         {share.error && (
           <p role="alert" className="relative mt-3 max-w-md rounded-lg bg-tally/10 px-3 py-2 text-xs text-[#ff8f9a] @lg:mt-4 @lg:text-sm">
             {share.error}
