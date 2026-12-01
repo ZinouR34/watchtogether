@@ -21,9 +21,9 @@ export function QualityPopover({ share }: { share: ScreenShareController }) {
   const t = useT();
   const live = share.status === "live" || share.status === "paused";
   const surfaces: { id: PreferredSurface; label: string }[] = [
+    { id: "browser", label: t.controls.sourceTab },
     { id: "monitor", label: t.controls.sourceScreen },
     { id: "window", label: t.controls.sourceWindow },
-    { id: "browser", label: t.controls.sourceTab },
   ];
 
   return (
@@ -84,6 +84,7 @@ export function QualityPopover({ share }: { share: ScreenShareController }) {
             <div className="grid grid-cols-3 gap-1 rounded-lg bg-white/[0.04] p-1">
               {surfaces.map((s) => (
                 <button
+                  data-testid={`source-${s.id}`}
                   key={s.id}
                   type="button"
                   aria-pressed={share.surface === s.id}
@@ -97,6 +98,9 @@ export function QualityPopover({ share }: { share: ScreenShareController }) {
                 </button>
               ))}
             </div>
+            <p className="mt-2 text-xs text-muted-foreground">
+              {t.controls.sourceTab}: {t.controls.sourceRecommended}
+            </p>
           </fieldset>
 
           <div className="flex items-start justify-between gap-4">

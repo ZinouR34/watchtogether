@@ -63,6 +63,13 @@ export const QUALITY_PRESETS: Record<QualityId, QualityPreset> = {
 export const QUALITY_ORDER: QualityId[] = ["480p", "720p", "1080p"];
 export const DEFAULT_QUALITY: QualityId = "1080p";
 export const DEFAULT_CODEC: VideoCodecId = "vp8";
+/**
+ * Pre-selected tab in the browser's share picker. A browser tab is the best source
+ * for films: frames come straight from the compositor (smooth video, never a black
+ * player) and Chrome/Edge/Brave can include the tab's audio on every OS. Window
+ * capture often misses hardware-accelerated video and never includes audio.
+ */
+export const DEFAULT_SURFACE: PreferredSurface = "browser";
 
 export function isQualityId(value: unknown): value is QualityId {
   return typeof value === "string" && value in QUALITY_PRESETS;

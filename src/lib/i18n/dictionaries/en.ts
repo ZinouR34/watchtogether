@@ -193,8 +193,9 @@ export const en = {
     youAreHost: "You're the host",
     startSharingPrompt: "Share your screen to start the watch party",
     startSharingBody:
-      "Choose an entire screen or a browser tab and enable audio sharing so everyone hears the movie.",
+      "For movies, pick the browser tab that plays the video and turn on “Also share tab audio”. Entire screen works too.",
     streamPaused: "The host paused the stream",
+    choppyStream: "Your stream is nearly frozen ({fps} fps). If the movie isn’t moving for your friends, share the browser tab instead of a window.",
     enableAudio: "Click to enable audio",
     fullscreen: "Fullscreen",
     exitFullscreen: "Exit fullscreen",
@@ -232,8 +233,9 @@ export const en = {
     sourceScreen: "Entire screen",
     sourceWindow: "Window",
     sourceTab: "Browser tab",
+    sourceRecommended: "Best for movies: smooth video and sound.",
     shareAudio: "Share system / tab audio",
-    shareAudioHint: "Supported for screens and tabs in Chrome & Edge (Windows/ChromeOS) and tabs on macOS.",
+    shareAudioHint: "Browser tabs include sound everywhere; entire screen only on Windows. Windows never include sound.",
     microphone: "Microphone",
     speaker: "Speaker",
     movieVolume: "Stream volume",
@@ -242,7 +244,10 @@ export const en = {
     applyQualityNote: "Changing quality while live briefly re-negotiates the stream.",
     uploadNeeded: "Needs ~{mbps} Mbps upload",
     noSystemAudio:
-      "No audio was captured. To share sound, pick a browser tab or entire screen and tick “Share audio”.",
+      "No audio was captured. To share sound, pick a browser tab and turn on “Also share tab audio” (or share your entire screen with system audio).",
+    windowShareWarning:
+      "You’re sharing a window. Windows usually can’t capture video players (viewers see a frozen or black picture) and never include sound. Share the browser tab instead.",
+    switchToTab: "Share a tab instead",
   },
   participants: {
     title: "People",

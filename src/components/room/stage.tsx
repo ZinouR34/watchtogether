@@ -10,10 +10,11 @@ import {
   type TrackReference,
 } from "@livekit/components-react";
 import { Track } from "livekit-client";
-import { Loader2, Maximize, Minimize, MonitorUp, Pause, Volume2 } from "lucide-react";
+import { AppWindow, Loader2, Maximize, Minimize, MonitorUp, Pause, Volume2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { UserAvatar } from "@/components/user-avatar";
 import { AmbientGlow } from "@/components/streaming/ambient-glow";
+import { useFrozenCapture } from "@/hooks/use-frozen-capture";
 import { formatStats, useVideoStats } from "@/hooks/use-video-stats";
 import { format, useT } from "@/lib/i18n/client";
 import { cn } from "@/lib/utils";
@@ -21,7 +22,7 @@ import { useRoomUi } from "./room-ui-context";
 
 export function Stage() {
   const t = useT();
-  const { hostIdentity, isHost, details, stageRef, fullscreen, room } = useRoomUi();
+  const { hostIdentity, isHost, details, stageRef, fullscreen, room, share } = useRoomUi();
   const videoRef = useRef<HTMLVideoElement>(null);
   const screenTracks = useTracks([{ source: Track.Source.ScreenShare, withPlaceholder: false }], {
     onlySubscribed: false,
@@ -38,6 +39,7 @@ export function Stage() {
           ref={stageRef}
           className="group/stage relative aspect-video w-[min(100cqw,calc(100cqh*16/9))] bg-black"
           data-testid="stage"
+          data-captured-surface={isHost ? (share.capturedSurface ?? "") : undefined}
         >
           <AmbientGlow videoRef={videoRef} active={!!screen} />
           <div
@@ -94,6 +96,9 @@ function ScreenView({
   const { share } = useRoomUi();
   const muted = useIsMuted(trackRef);
   const stats = useVideoStats(trackRef.publication?.track);
+  // Tabs reliably capture video; windows/screens can freeze on hardware-overlay players.
+  const watchForFreeze = isHost && !muted && share.status === "live" && share.capturedSurface !== "browser";
+  const frozenFps = useFrozenCapture(videoRef, watchForFreeze);
 
   return (
     <>
@@ -138,6 +143,19 @@ function ScreenView({
           </div>
         )}
       </div>
+      {frozenFps !== null && (
+        <div
+          role="status"
+          data-testid="choppy-hint"
+          className="absolute inset-x-3 bottom-3 me-14 flex flex-wrap items-center gap-x-3 gap-y-2 rounded-xl border border-amber-400/30 bg-black/75 px-3 py-2.5 text-[13px] text-amber-100 backdrop-blur @lg:inset-x-4 @lg:bottom-4"
+        >
+          <span className="min-w-0 flex-1">{format(t.room.choppyStream, { fps: frozenFps })}</span>
+          <Button size="sm" variant="secondary" onClick={() => void share.switchSource("browser")}>
+            <AppWindow data-icon="inline-start" />
+            {t.controls.switchToTab}
+          </Button>
+        </div>
+      )}
       {isHost && share.switching && (
         <div className="absolute inset-0 flex items-center justify-center bg-black/40">
           <Loader2 className="size-6 animate-spin text-white/80" />

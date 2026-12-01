@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { closeAll, createRoomViaApi, newSignedInContext } from "../e2e/helpers";
-import { expectVideoPlaying, measureRemoteAudio, startSharing, statNumber } from "./helpers";
+import { expectVideoPlaying, measureRemoteAudio, preferSource, startSharing, statNumber } from "./helpers";
 
 /** Attach measured stream stats to the test report (shown in the HTML report / list output). */
 async function record(label: string, page: Page) {
@@ -23,6 +23,7 @@ test.describe("live screen streaming (real LiveKit SFU)", () => {
     const host = await newSignedInContext(browser, "host", { viewport: { width: 1600, height: 900 } });
     // Large viewer viewport so adaptive streaming requests the top (1080p) simulcast layer.
     const viewer = await newSignedInContext(browser, "viewer", { viewport: { width: 2560, height: 1440 } });
+    await preferSource(host.context, "monitor"); // the 1920×1080 fake source
     const room = await createRoomViaApi(host.context.request, { name: "Media test" });
     expect((await viewer.context.request.post("/api/rooms/join", { data: { invite: room.inviteUrl } })).ok()).toBe(true);
 
@@ -98,9 +99,45 @@ test.describe("live screen streaming (real LiveKit SFU)", () => {
     await closeAll(host.context, viewer.context);
   });
 
+  test("tab is pre-selected; sharing a window warns the host and one click switches to a tab", async ({ browser }) => {
+    const host = await newSignedInContext(browser, "host");
+    const viewer = await newSignedInContext(browser, "viewer");
+    const room = await createRoomViaApi(host.context.request, { name: "Source check" });
+    await viewer.context.request.post("/api/rooms/join", { data: { invite: room.inviteUrl } });
+
+    const hostPage = await host.context.newPage();
+    await hostPage.goto(`/room/${room.id}`);
+    // Default: the picker is pre-set to a browser tab (best for films).
+    await startSharing(hostPage);
+    await expect(hostPage.getByTestId("stage")).toHaveAttribute("data-captured-surface", "browser");
+    await expect(hostPage.getByText(/You’re sharing a window/)).toHaveCount(0);
+    await hostPage.getByTestId("stop-share-button").click();
+
+    // Host picks "Window" as the preferred source → warned right after sharing starts.
+    await hostPage.getByTestId("quality-button").click();
+    await hostPage.getByTestId("source-window").click();
+    await hostPage.keyboard.press("Escape");
+    await hostPage.getByTestId("share-button").click();
+    await expect(hostPage.getByTestId("stage")).toHaveAttribute("data-captured-surface", "window");
+    await expect(hostPage.getByText(/You’re sharing a window/)).toBeVisible();
+
+    const viewerPage = await viewer.context.newPage();
+    await viewerPage.goto(`/room/${room.id}`);
+    await expectVideoPlaying(viewerPage);
+
+    // One click re-opens the picker on a tab; the stream continues for the viewer.
+    await hostPage.getByRole("button", { name: "Share a tab instead" }).click();
+    await expect(hostPage.getByTestId("stage")).toHaveAttribute("data-captured-surface", "browser");
+    await expect(hostPage.getByTestId("live-badge")).toBeVisible();
+    await expectVideoPlaying(viewerPage);
+
+    await closeAll(host.context, viewer.context);
+  });
+
   test("10 viewers watch the same stream at once; an 11th is turned away", async ({ browser }) => {
     test.setTimeout(420_000);
     const host = await newSignedInContext(browser, "host", { viewport: { width: 1280, height: 720 } });
+    await preferSource(host.context, "monitor");
     const room = await createRoomViaApi(host.context.request, { name: "Full house", maxParticipants: 10 });
     const hostPage = await host.context.newPage();
     await hostPage.goto(`/room/${room.id}`);

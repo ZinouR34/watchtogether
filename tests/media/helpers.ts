@@ -1,4 +1,13 @@
-import { expect, type Locator, type Page } from "@playwright/test";
+import { expect, type BrowserContext, type Locator, type Page } from "@playwright/test";
+
+/**
+ * Pre-set the host's preferred capture source (stored like the quality popover does).
+ * Chromium's fake sources differ: "monitor" = 1920×1080 @ ~20 fps, "browser" = 1280×720 @ 30 fps,
+ * so tests that assert 1080p must pick the screen source.
+ */
+export async function preferSource(context: BrowserContext, surface: "monitor" | "window" | "browser") {
+  await context.addInitScript((value) => window.localStorage.setItem("wt.surface", JSON.stringify(value)), surface);
+}
 
 /** Host starts sharing. Chromium's fake UI auto-accepts the picker (1920×1080 synthetic screen + audio). */
 export async function startSharing(host: Page) {

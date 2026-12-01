@@ -9,6 +9,7 @@ import { classifyMediaError, screenShareErrorMessage } from "@/lib/streaming/med
 import {
   DEFAULT_CODEC,
   DEFAULT_QUALITY,
+  DEFAULT_SURFACE,
   isQualityId,
   QUALITY_PRESETS,
   rescaleConstraints,
@@ -36,15 +37,18 @@ export function useScreenShare(room: Room) {
   const t = useT();
   const [quality, setQualityPref] = useLocalStorageState<QualityId>("wt.quality", DEFAULT_QUALITY, isQualityId);
   const [codec, setCodecPref] = useLocalStorageState<VideoCodecId>("wt.codec", DEFAULT_CODEC, isCodec);
-  const [surface, setSurface] = useLocalStorageState<PreferredSurface>("wt.surface", "monitor", isSurface);
+  const [surface, setSurface] = useLocalStorageState<PreferredSurface>("wt.surface", DEFAULT_SURFACE, isSurface);
   const [shareAudio, setShareAudio] = useLocalStorageState<boolean>("wt.shareAudio", true, isBool);
   const [status, setStatusState] = useState<ShareStatus>("idle");
   const [switching, setSwitching] = useState(false);
   const [hasAudio, setHasAudio] = useState(false);
+  /** What the host actually picked in the browser's picker ("browser" | "window" | "monitor"). */
+  const [capturedSurface, setCapturedSurface] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const activeRef = useRef<Active | null>(null);
   const busyRef = useRef(false);
   const statusRef = useRef<ShareStatus>("idle");
+  const startRef = useRef<(surfaceOverride?: PreferredSurface) => Promise<void>>(async () => undefined);
   const setStatus = useCallback((next: ShareStatus) => {
     statusRef.current = next;
     setStatusState(next);
@@ -60,6 +64,7 @@ export function useScreenShare(room: Room) {
     if (!active) return;
     setStatus("idle");
     setHasAudio(false);
+    setCapturedSurface(null);
     const lp = room.localParticipant;
     await Promise.allSettled([
       lp.unpublishTrack(active.video, true),
@@ -68,50 +73,78 @@ export function useScreenShare(room: Room) {
     releaseCapture(active);
   }, [room, releaseCapture, setStatus]);
 
-  const start = useCallback(async () => {
-    if (busyRef.current || activeRef.current) return;
-    setError(null);
-    const support = checkScreenCaptureSupport();
-    if (!support.ok) {
-      setError(support.reason === "insecure" ? t.media.insecureContext : t.media.unsupportedBrowser);
-      return;
-    }
-
-    busyRef.current = true;
-    setStatus("starting");
-    let capture: CapturedScreen;
-    try {
-      capture = await captureScreen(QUALITY_PRESETS[quality], surface, shareAudio);
-    } catch (err) {
-      busyRef.current = false;
-      setStatus("idle");
-      setError(screenShareErrorMessage(classifyMediaError(err), t));
-      return;
-    }
-
-    const active: Active = {
-      capture,
-      video: new LocalVideoTrack(capture.video, undefined, true),
-      audio: capture.audio ? new LocalAudioTrack(capture.audio, undefined, true) : null,
-    };
-    activeRef.current = active;
-    // The browser's own "Stop sharing" button ends the capture track.
-    capture.video.addEventListener("ended", () => void stop(), { once: true });
-
-    try {
-      await room.localParticipant.publishTrack(active.video, screenVideoPublishOptions(QUALITY_PRESETS[quality], codec));
-      if (active.audio) await room.localParticipant.publishTrack(active.audio, screenAudioPublishOptions);
-      setHasAudio(!!active.audio);
-      setStatus("live");
-      if (shareAudio && !active.audio) toast.warning(t.controls.noSystemAudio, { duration: 9000 });
-    } catch (err) {
-      console.error("[screen-share] publish failed", err);
-      setError(t.media.publishFailed);
+  /** Stop the current share and reopen the picker pre-set to another source type. */
+  const switchSource = useCallback(
+    async (next: PreferredSurface) => {
       await stop();
-    } finally {
-      busyRef.current = false;
-    }
-  }, [codec, quality, room, setStatus, shareAudio, stop, surface, t]);
+      setSurface(next);
+      await startRef.current(next);
+    },
+    [setSurface, stop],
+  );
+
+  const start = useCallback(
+    async (surfaceOverride?: PreferredSurface) => {
+      if (busyRef.current || activeRef.current) return;
+      setError(null);
+      const support = checkScreenCaptureSupport();
+      if (!support.ok) {
+        setError(support.reason === "insecure" ? t.media.insecureContext : t.media.unsupportedBrowser);
+        return;
+      }
+
+      busyRef.current = true;
+      setStatus("starting");
+      let capture: CapturedScreen;
+      try {
+        capture = await captureScreen(QUALITY_PRESETS[quality], surfaceOverride ?? surface, shareAudio);
+      } catch (err) {
+        busyRef.current = false;
+        setStatus("idle");
+        setError(screenShareErrorMessage(classifyMediaError(err), t));
+        return;
+      }
+
+      const active: Active = {
+        capture,
+        video: new LocalVideoTrack(capture.video, undefined, true),
+        audio: capture.audio ? new LocalAudioTrack(capture.audio, undefined, true) : null,
+      };
+      activeRef.current = active;
+      // The browser's own "Stop sharing" button ends the capture track.
+      capture.video.addEventListener("ended", () => void stop(), { once: true });
+
+      try {
+        await room.localParticipant.publishTrack(active.video, screenVideoPublishOptions(QUALITY_PRESETS[quality], codec));
+        if (active.audio) await room.localParticipant.publishTrack(active.audio, screenAudioPublishOptions);
+        setHasAudio(!!active.audio);
+        setCapturedSurface(capture.surface ?? null);
+        setStatus("live");
+        if (capture.surface === "window") {
+          // Window capture on Windows/macOS usually misses hardware-accelerated video
+          // (frozen or black player, ~1 fps) and never carries audio.
+          toast.warning(t.controls.windowShareWarning, {
+            id: "window-share-warning",
+            duration: 30_000,
+            action: { label: t.controls.switchToTab, onClick: () => void switchSource("browser") },
+          });
+        } else if (shareAudio && !active.audio) {
+          toast.warning(t.controls.noSystemAudio, { duration: 12_000 });
+        }
+      } catch (err) {
+        console.error("[screen-share] publish failed", err);
+        setError(t.media.publishFailed);
+        await stop();
+      } finally {
+        busyRef.current = false;
+      }
+    },
+    [codec, quality, room, setStatus, shareAudio, stop, surface, switchSource, t],
+  );
+
+  useEffect(() => {
+    startRef.current = start;
+  }, [start]);
 
   const pause = useCallback(async () => {
     const active = activeRef.current;
@@ -179,6 +212,7 @@ export function useScreenShare(room: Room) {
       if (active) releaseCapture(active);
       setStatus("idle");
       setHasAudio(false);
+      setCapturedSurface(null);
     };
     room.on(RoomEvent.Disconnected, onDisconnected);
     return () => {
@@ -201,14 +235,16 @@ export function useScreenShare(room: Room) {
     quality,
     codec,
     surface,
+    capturedSurface,
     shareAudio,
     hasAudio,
     error,
     clearError: () => setError(null),
-    start,
+    start: () => start(),
     stop,
     pause,
     resume,
+    switchSource,
     setQuality,
     setCodec,
     setSurface,
