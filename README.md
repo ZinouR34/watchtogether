@@ -23,7 +23,7 @@ A desktop app for hanging out with friends: add friends by username, create
 - Next.js 16 (App Router) · React 19 · TypeScript · Tailwind 4 · shadcn/ui · Lucide.
 
 Docs: [Architecture](docs/ARCHITECTURE.md) · [Desktop app](docs/DESKTOP.md) ·
-[Deployment](docs/DEPLOYMENT.md) · [Security](docs/SECURITY.md) · [Testing report](docs/TESTING.md)
+[Oracle server ($0)](docs/ORACLE.md) · [Deployment](docs/DEPLOYMENT.md) · [Security](docs/SECURITY.md) · [Testing report](docs/TESTING.md)
 
 ---
 
@@ -42,9 +42,17 @@ npm run dev                 # http://localhost:3000
 Open http://localhost:3000 (or the desktop app: `npm run desktop:dev`), create an
 account, and create a second account in another browser profile to add as a friend.
 
-### Use it with friends over the internet (from your computer)
+### Host it for your friends ($0/month)
 
-`npm run share` puts your local server online without renting one:
+The whole app — website/API, database, sign-in, live updates, voice and screen share,
+HTTPS and backups — runs on **one Oracle Cloud Always Free server** with Docker Compose.
+The desktop app has that server's address built in: friends open it, sign in or sign
+up, and they're together — nobody types an address. Step by step:
+**[docs/ORACLE.md](docs/ORACLE.md)** (setup in `deploy/oracle/`).
+
+### Quick test over the internet from your computer (temporary)
+
+`npm run share` puts your local server online for a while, without a server:
 
 1. Create a free project at [cloud.livekit.io](https://cloud.livekit.io) (LiveKit Cloud relays
    the video/audio to your friends; check its free-plan limits). In **Settings → Keys** create
@@ -55,20 +63,18 @@ account, and create a second account in another browser profile to add as a frie
    (free, no account needed for quick tunnels).
 4. With Postgres running (`npm run infra:up`), run `npm run share`. It builds the app,
    opens a public `https://….trycloudflare.com` address and prints it.
-5. Paste that address into the desktop app (or open it), sign in, add your friends by
-   username and invite them into a group.
+5. Open that address in Chrome or Edge, sign in, add your friends by username and
+   invite them into a group. (The desktop app opens its built-in address instead.)
 
-Your computer must stay on with `npm run share` running. Quick tunnels get a **new
-address every time**, so your friends must paste the new one into their app each time —
-for a permanent group of friends, use a fixed address instead (a Cloudflare *named*
-tunnel with your own domain, or a small server; see the deployment guide).
+Your computer must stay on with `npm run share` running, and the address changes every
+time — fine for a test, not for a group of friends. For that, use the Oracle server above.
 
 ### Desktop app (Windows)
 
 ```bash
 npm run desktop:install     # once: Electron + build tools (desktop/node_modules)
-npm run desktop             # start the app; paste your server address or an invite link
-npm run desktop:dev         # same, pointed at http://localhost:3000
+npm run desktop             # start the app (opens the server address built into desktop/src/main/config.ts)
+npm run desktop:dev         # development: pointed at http://localhost:3000
 npm run desktop:shortcut    # once: puts a "WatchTogether" icon on the Desktop and in the Start menu
 ```
 
@@ -97,7 +103,7 @@ devices need HTTPS for the app (e.g. a TLS reverse proxy — see the deployment 
 | `npm run test:integration` | Vitest integration tests against a real Postgres test DB |
 | `npm run test:e2e` | Playwright end-to-end tests (builds and serves the app on :3100) |
 | `npm run test:media` | Playwright real-media tests through the LiveKit SFU |
-| `npm run desktop` / `desktop:dev` | Desktop app (connect screen) / desktop app on localhost:3000 |
+| `npm run desktop` / `desktop:dev` | Desktop app (built-in server address) / desktop app on localhost:3000 |
 | `npm run desktop:install` / `desktop:dist` | Install the desktop app's tooling / build the Windows installer |
 | `npm run desktop:shortcut` | Desktop + Start-menu shortcut that opens the desktop app (no installer needed) |
 

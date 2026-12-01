@@ -4,7 +4,13 @@ import { databaseUrlFor, loadTestEnv } from "./tests/helpers/test-db";
 loadTestEnv();
 
 const PORT = Number(process.env.E2E_PORT ?? 3100);
-const baseURL = `http://localhost:${PORT}`;
+/**
+ * E2E_BASE_URL=https://… runs the suites against an already running deployment
+ * (e.g. the production Docker setup rehearsed locally, see docs/ORACLE.md) instead
+ * of building and serving the app here. Its certificate may be a local one.
+ */
+const externalBaseURL = process.env.E2E_BASE_URL;
+const baseURL = externalBaseURL ?? `http://localhost:${PORT}`;
 
 /**
  * E2E + real-media tests run against a production build on :3100 with its own
@@ -23,6 +29,7 @@ export default defineConfig({
   reporter: [["list"], ["html", { open: "never" }]],
   use: {
     baseURL,
+    ignoreHTTPSErrors: !!externalBaseURL,
     trace: "retain-on-failure",
     screenshot: "only-on-failure",
   },
@@ -49,16 +56,18 @@ export default defineConfig({
       },
     },
   ],
-  webServer: {
-    command: `npx tsx tests/helpers/prepare-e2e-db.ts && npm run build && npx next start -p ${PORT}`,
-    url: `${baseURL}/api/health`,
-    reuseExistingServer: !process.env.CI,
-    timeout: 600_000,
-    stdout: "pipe",
-    env: {
-      DATABASE_URL: databaseUrlFor("e2e"),
-      APP_URL: baseURL,
-      ROOM_CLEANUP_INTERVAL_MS: "0",
-    },
-  },
+  webServer: externalBaseURL
+    ? undefined
+    : {
+        command: `npx tsx tests/helpers/prepare-e2e-db.ts && npm run build && npx next start -p ${PORT}`,
+        url: `${baseURL}/api/health`,
+        reuseExistingServer: !process.env.CI,
+        timeout: 600_000,
+        stdout: "pipe",
+        env: {
+          DATABASE_URL: databaseUrlFor("e2e"),
+          APP_URL: baseURL,
+          ROOM_CLEANUP_INTERVAL_MS: "0",
+        },
+      },
 });

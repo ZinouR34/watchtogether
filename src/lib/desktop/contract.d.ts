@@ -51,6 +51,4 @@ export type DesktopBridge = {
     /** Called when the Theater window is closed. Returns an unsubscribe function. */
     onClosed(listener: () => void): () => void;
   };
-  /** Returns to the desktop app's "connect to a server" screen. */
-  switchServer(): Promise<void>;
 };

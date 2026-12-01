@@ -1,5 +1,9 @@
 # WatchTogether — Deployment Guide
 
+> **Recommended: [one Oracle Cloud Always Free server](ORACLE.md)** — the ready-made
+> production setup in `deploy/oracle/` (HTTPS, app, Postgres, LiveKit, backups), $0/month.
+> This page is the general reference for other hosts.
+
 > Nothing in this repository deploys anything automatically or provisions paid
 > services. Follow these steps when you are ready to host it.
 

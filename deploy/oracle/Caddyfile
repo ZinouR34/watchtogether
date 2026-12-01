@@ -1,0 +1,26 @@
+# WatchTogether — HTTPS front door. Caddy gets Let's Encrypt certificates for both
+# addresses by itself and renews them automatically (ports 80 + 443 must be open).
+{
+	email {$ACME_EMAIL}
+	# Empty in production. Local rehearsals set it to "local_certs" (no Let's Encrypt).
+	{$CADDY_EXTRA_GLOBAL_OPTIONS}
+	servers {
+		# HTTP/3 would need UDP 443 open as well; HTTP/1.1 + HTTP/2 are enough.
+		protocols h1 h2
+	}
+}
+
+# The app and its API (also the address built into the desktop app).
+{$APP_DOMAIN} {
+	encode zstd gzip
+	reverse_proxy app:3000 {
+		# The app's IP rate limits read X-Real-IP (TRUST_PROXY=true). Setting it here
+		# overwrites anything a client sends, so it can't be spoofed.
+		header_up X-Real-IP {remote_host}
+	}
+}
+
+# LiveKit signalling (wss://). Voice and video then flow directly over 7881/TCP + 7882/UDP.
+{$LIVEKIT_DOMAIN} {
+	reverse_proxy livekit:7880
+}

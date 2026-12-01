@@ -58,3 +58,6 @@ next-env.d.ts
 /desktop/node_modules/
 /desktop/dist/
 /desktop/release/
+
+# production backups on the server (deploy/oracle)
+/deploy/oracle/backups/

@@ -13,7 +13,11 @@ WatchTogether server — that adds what a browser tab cannot do well:
   (the app's own audio is excluded, so viewers don't hear their voices echoed).
 - **Full speed in the background** — no throttling when the app is covered or
   minimised (the sharer is usually looking at the Theater, not the app).
-- Remembered server, no "click to enable audio" step, voice that stays connected while you browse.
+- **No server address to type**: the production address is built in
+  (`desktop/src/main/config.ts`) — the app opens straight to sign in / sign up. If the
+  server can't be reached it shows "Can't connect" with **Retry**, and retries by itself
+  (3 s, 5 s, 10 s… and as soon as the network comes back).
+- No "click to enable audio" step, voice that stays connected while you browse.
 
 ## Why this stack
 
@@ -61,8 +65,8 @@ frame + audio). Selections expire after 30 s and are tied to the requesting page
 
 ```bash
 npm run desktop:install   # once (Electron, TypeScript, electron-builder)
-npm run desktop           # connect screen: paste your server address (remembered)
-npm run desktop:dev       # straight to http://localhost:3000
+npm run desktop           # opens the built-in production address
+npm run desktop:dev       # development: --wt-server=http://localhost:3000
 npm run desktop:shortcut  # Desktop + Start-menu shortcut "WatchTogether" (Windows)
 ```
 
@@ -137,10 +141,13 @@ What limits each path (all measured):
 - Renderers are sandboxed with context isolation; no Node in any page. The preload
   exposes only the `DesktopBridge` (contract in `src/lib/desktop/contract.d.ts`), and
   the main process re-validates every call: sender must be the **main frame of the
-  connected server's origin** (or the bundled connect screen), inputs are parsed.
-- The app window can only navigate within the connected server; other links open in
-  the default browser. `<webview>` is blocked; new windows are denied.
-- Permissions are granted only to the connected server: microphone (never camera),
+  built-in server's origin** (or the bundled offline screen), inputs are parsed.
+- The server address is compiled in. `--wt-server` is honoured only in unpackaged
+  development builds, so an installed app can't be pointed at another site through its
+  shortcut. The built-in address must be `https://`.
+- The app window can only navigate within that server; other links open in the default
+  browser. `<webview>` is blocked; new windows are denied.
+- Permissions are granted only to that server: microphone (never camera),
   display capture, fullscreen, clipboard write, speaker selection, wake lock.
 - The Theater runs in its own partition with no preload and only fullscreen
   permission; downloads are blocked. Websites there cannot reach the app.
