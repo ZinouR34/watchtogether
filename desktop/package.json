@@ -12,6 +12,7 @@
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "start": "npm run build && electron .",
     "dev": "npm run build && electron . --wt-server=http://localhost:3000",
+    "shortcut": "npm run build && electron scripts/create-shortcut.js",
     "test": "npm run build && node --test \"dist/**/*.test.js\"",
     "dist": "npm run build && electron-builder --win --x64",
     "dist:zip": "npm run build && electron-builder --win zip --x64"

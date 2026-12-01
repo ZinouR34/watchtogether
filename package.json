@@ -10,6 +10,7 @@
     "desktop:install": "npm --prefix desktop install",
     "desktop": "npm --prefix desktop start",
     "desktop:dev": "npm --prefix desktop run dev",
+    "desktop:shortcut": "npm --prefix desktop run shortcut",
     "desktop:dist": "npm --prefix desktop run dist",
     "lint": "eslint",
     "typecheck": "tsc --noEmit",

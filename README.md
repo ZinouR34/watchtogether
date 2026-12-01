@@ -69,6 +69,7 @@ tunnel with your own domain, or a small server; see the deployment guide).
 npm run desktop:install     # once: Electron + build tools (desktop/node_modules)
 npm run desktop             # start the app; paste your server address or an invite link
 npm run desktop:dev         # same, pointed at http://localhost:3000
+npm run desktop:shortcut    # once: puts a "WatchTogether" icon on the Desktop and in the Start menu
 ```
 
 Hosts get the in-app share picker and the Theater (best quality for movies). Building an
@@ -98,6 +99,7 @@ devices need HTTPS for the app (e.g. a TLS reverse proxy — see the deployment 
 | `npm run test:media` | Playwright real-media tests through the LiveKit SFU |
 | `npm run desktop` / `desktop:dev` | Desktop app (connect screen) / desktop app on localhost:3000 |
 | `npm run desktop:install` / `desktop:dist` | Install the desktop app's tooling / build the Windows installer |
+| `npm run desktop:shortcut` | Desktop + Start-menu shortcut that opens the desktop app (no installer needed) |
 
 ## Environment
 

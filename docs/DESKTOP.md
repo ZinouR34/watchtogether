@@ -63,10 +63,20 @@ frame + audio). Selections expire after 30 s and are tied to the requesting page
 npm run desktop:install   # once (Electron, TypeScript, electron-builder)
 npm run desktop           # connect screen: paste your server address (remembered)
 npm run desktop:dev       # straight to http://localhost:3000
+npm run desktop:shortcut  # Desktop + Start-menu shortcut "WatchTogether" (Windows)
 ```
 
 From `desktop/`: `npm run build` (tsc), `npm test` (unit tests), `npm start`,
-`npm run dev`, `npm run dist` / `dist:zip`.
+`npm run dev`, `npm run shortcut`, `npm run dist` / `dist:zip`.
+
+**Shortcut without an installer.** `npm run desktop:shortcut` builds the app, generates
+`static/icon.ico` from `static/icon.png` and writes `WatchTogether.lnk` to the Desktop and
+the Start menu. The shortcut starts the npm-provided `electron.exe` with `desktop/` as the
+app (exactly what `npm run desktop` does) and carries the app's AppUserModelID, so the
+window groups under it on the taskbar and pinning works. Smart App Control lets that
+`electron.exe` run, unlike a locally built, unsigned `WatchTogether.exe`. The shortcut runs
+the compiled `dist/`: after changing the desktop sources, run `npm run desktop` (or the
+shortcut script) once to rebuild; moving the project folder needs the script re-run.
 
 ## Packaging
 
