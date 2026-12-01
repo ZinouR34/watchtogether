@@ -5,14 +5,14 @@ import { classifyMediaError } from "@/lib/streaming/media-errors";
 
 describe("safeCallbackUrl (open-redirect protection)", () => {
   it("keeps same-site relative paths", () => {
-    expect(safeCallbackUrl("/room/abc")).toBe("/room/abc");
-    expect(safeCallbackUrl("/join/xyz?x=1")).toBe("/join/xyz?x=1");
+    expect(safeCallbackUrl("/app/abc/def")).toBe("/app/abc/def");
+    expect(safeCallbackUrl("/app?tab=pending")).toBe("/app?tab=pending");
   });
 
-  it.each(["https://evil.com", "//evil.com", "/\\evil.com", "javascript:alert(1)", "/login", "/api/rooms", "", undefined])(
+  it.each(["https://evil.com", "//evil.com", "/\\evil.com", "javascript:alert(1)", "/login", "/api/groups", "", undefined])(
     "falls back for %s",
     (value) => {
-      expect(safeCallbackUrl(value as string | undefined)).toBe("/dashboard");
+      expect(safeCallbackUrl(value as string | undefined)).toBe("/app");
     },
   );
 });

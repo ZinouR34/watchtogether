@@ -19,7 +19,7 @@ import {
   type PreferredSurface,
 } from "@/lib/streaming/presets";
 import { cn } from "@/lib/utils";
-import { ControlButton } from "@/components/room/control-button";
+import { ControlButton } from "@/components/voice/control-button";
 
 const CODEC_LABEL = { vp8: "VP8", h264: "H.264" } as const;
 
@@ -129,7 +129,7 @@ function QualitySettings({ share }: { share: ScreenShareController }) {
           </SelectTrigger>
           <SelectContent>
             <SelectItem value="auto">
-              {format(t.controls.codecAuto, { codec: CODEC_LABEL[resolveCodec("auto", share.fps, share.hardwareH264)] })}
+              {format(t.controls.codecAuto, { codec: CODEC_LABEL[resolveCodec("auto")] })}
             </SelectItem>
             <SelectItem value="vp8">{t.controls.codecVp8}</SelectItem>
             <SelectItem value="h264">{t.controls.codecH264}</SelectItem>

@@ -1,6 +1,6 @@
 /**
  * Parsing of what the user types on the connect screen: a server address
- * ("party.example.com", "https://…trycloudflare.com") or a full invite link.
+ * ("party.example.com", "https://…trycloudflare.com") or a link into the app.
  * Pure functions — unit tested in server.test.ts.
  */
 
@@ -21,7 +21,7 @@ export function isLocalHostname(hostname: string): boolean {
 
 export function parseServerInput(input: string): ParseResult {
   let text = input.trim();
-  if (!text) return { ok: false, error: "Paste your watch party address or invite link." };
+  if (!text) return { ok: false, error: "Paste your WatchTogether server address." };
 
   if (!/^[a-z][a-z\d+.-]*:\/\//i.test(text)) {
     const host = text.split(/[/:?#]/, 1)[0] ?? "";
@@ -52,10 +52,10 @@ export function parseServerInput(input: string): ParseResult {
   }
 
   url.hash = "";
-  // Invite and room links open where they point; a bare address opens the dashboard
+  // Links into the app open where they point; a bare address opens the app
   // (the server sends signed-out visitors to the login page first).
-  const keepPath = /^\/(join|room|dashboard)(\/|$)/.test(url.pathname);
-  return { ok: true, target: { origin: url.origin, url: keepPath ? url.href : `${url.origin}/dashboard` } };
+  const keepPath = /^\/app(\/|$)/.test(url.pathname);
+  return { ok: true, target: { origin: url.origin, url: keepPath ? url.href : `${url.origin}/app` } };
 }
 
 /** Normalised origin of a URL, or null when it isn't a valid http(s) URL. */

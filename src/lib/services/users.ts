@@ -1,10 +1,25 @@
 import "server-only";
 import { Prisma } from "@/generated/prisma/client";
 import { hashPassword, verifyPassword } from "@/lib/auth/password";
+import { avatarFor } from "@/lib/avatar";
 import { db } from "@/lib/db/client";
 import { AppError } from "@/lib/errors";
 import { enforceRateLimit, LIMITS } from "@/lib/rate-limit";
+import { hub } from "@/lib/realtime/hub";
 import type { ChangePasswordInput, RegisterInput, UpdateProfileInput } from "@/lib/validation/auth";
+import type { UserDto } from "@/types/api";
+
+/** The public face of a user (what friends and group members see). */
+export const userSelect = { id: true, name: true, username: true, avatar: true } as const;
+
+export function toUserDto(row: { id: string; name: string; username: string; avatar: string | null }): UserDto {
+  return { id: row.id, name: row.name, username: row.username, avatar: avatarFor(row.id, row.avatar) };
+}
+
+function uniqueTarget(error: Prisma.PrismaClientKnownRequestError): string {
+  const target = error.meta?.target;
+  return Array.isArray(target) ? target.join(",") : String(target ?? error.message);
+}
 
 export async function registerUser(input: RegisterInput, ip: string | null) {
   if (ip) await enforceRateLimit(`register:ip:${ip}`, LIMITS.registerPerIp.limit, LIMITS.registerPerIp.windowMs);
@@ -14,12 +29,12 @@ export async function registerUser(input: RegisterInput, ip: string | null) {
   const passwordHash = await hashPassword(input.password);
   try {
     return await db.user.create({
-      data: { name: input.name, email: input.email, passwordHash },
-      select: { id: true, name: true, email: true },
+      data: { name: input.name, username: input.username, email: input.email, passwordHash },
+      select: { id: true, name: true, username: true, email: true },
     });
   } catch (error) {
     if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002") {
-      throw new AppError("EMAIL_TAKEN");
+      throw new AppError(uniqueTarget(error).includes("username") ? "USERNAME_TAKEN" : "EMAIL_TAKEN");
     }
     throw error;
   }
@@ -45,17 +60,10 @@ export async function changePassword(userId: string, input: ChangePasswordInput)
     where: { id: userId },
     data: { passwordHash: await hashPassword(input.newPassword), sessionVersion: { increment: 1 } },
   });
+  hub.closeUser(userId);
 }
 
 export async function signOutEverywhere(userId: string) {
   await db.user.update({ where: { id: userId }, data: { sessionVersion: { increment: 1 } } });
-}
-
-export async function getProfileStats(userId: string) {
-  const [roomsHosted, partiesJoined, messagesSent] = await Promise.all([
-    db.room.count({ where: { hostId: userId } }),
-    db.roomParticipant.count({ where: { userId, role: "VIEWER" } }),
-    db.roomMessage.count({ where: { senderId: userId } }),
-  ]);
-  return { roomsHosted, partiesJoined, messagesSent };
+  hub.closeUser(userId);
 }

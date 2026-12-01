@@ -3,41 +3,46 @@ import { describe, expect, it } from "vitest";
 import { db } from "@/lib/db/client";
 import { AppError } from "@/lib/errors";
 import { rateLimit } from "@/lib/rate-limit";
-import { cleanupRooms } from "@/lib/services/cleanup";
-import { joinRoom } from "@/lib/services/rooms";
+import { runCleanup } from "@/lib/services/cleanup";
+import { inviteFriend } from "@/lib/services/invites";
 import { changePassword, registerUser, signOutEverywhere, updateProfile } from "@/lib/services/users";
-import { makeRoom, makeUser } from "../helpers/factories";
-import { media } from "../helpers/media-instance";
+import { makeFriends, makeGroup, makeUser } from "../helpers/factories";
+
+const code = (c: string) => (e: unknown) => e instanceof AppError && e.code === c;
 
 describe("accounts", () => {
   it("hashes passwords with bcrypt and never stores plaintext", async () => {
-    const user = await registerUser({ name: "Alex", email: "alex@example.test", password: "secret123abc" }, null);
+    const user = await registerUser({ name: "Alex", username: "alex", email: "alex@example.test", password: "secret123abc" }, null);
     const row = await db.user.findUniqueOrThrow({ where: { id: user.id } });
     expect(row.passwordHash).not.toContain("secret123abc");
     expect(row.passwordHash).toMatch(/^\$2[aby]\$12\$/);
     expect(await bcrypt.compare("secret123abc", row.passwordHash)).toBe(true);
+    expect(row.username).toBe("alex");
   });
 
-  it("rejects duplicate emails", async () => {
-    await registerUser({ name: "Alex", email: "dup@example.test", password: "secret123abc" }, null);
+  it("rejects duplicate emails and usernames with distinct errors", async () => {
+    await registerUser({ name: "Alex", username: "alex", email: "dup@example.test", password: "secret123abc" }, null);
     await expect(
-      registerUser({ name: "Other", email: "dup@example.test", password: "secret123abc" }, null),
-    ).rejects.toSatisfy((e: unknown) => e instanceof AppError && e.code === "EMAIL_TAKEN");
+      registerUser({ name: "Other", username: "other", email: "dup@example.test", password: "secret123abc" }, null),
+    ).rejects.toSatisfy(code("EMAIL_TAKEN"));
+    await expect(
+      registerUser({ name: "Other", username: "alex", email: "other@example.test", password: "secret123abc" }, null),
+    ).rejects.toSatisfy(code("USERNAME_TAKEN"));
   });
 
   it("rate-limits sign-ups per IP", async () => {
     for (let i = 0; i < 10; i++) {
-      await registerUser({ name: "Bot", email: `bot${i}@example.test`, password: "secret123abc" }, "203.0.113.9");
+      await registerUser({ name: "Bot", username: `bot${i}`, email: `bot${i}@example.test`, password: "secret123abc" }, "203.0.113.9");
     }
     await expect(
-      registerUser({ name: "Bot", email: "bot99@example.test", password: "secret123abc" }, "203.0.113.9"),
-    ).rejects.toSatisfy((e: unknown) => e instanceof AppError && e.code === "RATE_LIMITED");
+      registerUser({ name: "Bot", username: "bot99", email: "bot99@example.test", password: "secret123abc" }, "203.0.113.9"),
+    ).rejects.toSatisfy(code("RATE_LIMITED"));
   });
 
   it("changing the password requires the current one and revokes sessions", async () => {
     const user = await makeUser("Alex");
     await expect(changePassword(user.id, { currentPassword: "wrong-pass1", newPassword: "newsecret456" })).rejects.toSatisfy(
-      (e: unknown) => e instanceof AppError && e.code === "INVALID_PASSWORD",
+      code("INVALID_PASSWORD"),
     );
     await changePassword(user.id, { currentPassword: "secret123abc", newPassword: "newsecret456" });
     const row = await db.user.findUniqueOrThrow({ where: { id: user.id } });
@@ -74,39 +79,21 @@ describe("rate limiter", () => {
 });
 
 describe("cleanup", () => {
-  it("expires overdue rooms, notifies viewers and deletes the SFU room", async () => {
-    const host = await makeUser("Host");
-    const guest = await makeUser("Guest");
-    const live = await makeRoom(host);
-    const overdue = await makeRoom(host);
-    await joinRoom(guest, { inviteCode: overdue.inviteCode });
-    await db.room.update({ where: { id: overdue.id }, data: { expiresAt: new Date(Date.now() - 60_000) } });
+  it("withdraws month-old unanswered invites and prunes stale rate-limit buckets", async () => {
+    const owner = await makeUser("Owner");
+    const friend = await makeUser("Friend");
+    const other = await makeUser("Other");
+    await makeFriends(owner, friend);
+    await makeFriends(owner, other);
+    const group = await makeGroup(owner);
+    await inviteFriend(owner, group.id, friend.id);
+    await inviteFriend(owner, group.id, other.id);
+    await db.groupInvite.updateMany({ where: { inviteeId: friend.id }, data: { createdAt: new Date(Date.now() - 31 * 24 * 3600_000) } });
+    await db.rateLimitBucket.create({ data: { key: "old", count: 1, resetAt: new Date(Date.now() - 2 * 3600_000) } });
 
-    const result = await cleanupRooms();
-    expect(result.expired).toBe(1);
-    expect((await db.room.findUniqueOrThrow({ where: { id: overdue.id } })).status).toBe("EXPIRED");
-    expect((await db.room.findUniqueOrThrow({ where: { id: live.id } })).status).toBe("ACTIVE");
-    expect(media.broadcasts).toContainEqual(
-      expect.objectContaining({ roomId: overdue.id, payload: { type: "room.ended", reason: "expired" } }),
-    );
-    expect(media.callsTo("deleteRoom").map((c) => c.args[0])).toEqual([overdue.id]);
-
-    // Running again is a no-op.
-    expect((await cleanupRooms()).expired).toBe(0);
-  });
-
-  it("purges ended rooms (with their chat history) after the retention period", async () => {
-    const host = await makeUser("Host");
-    const old = await makeRoom(host);
-    await db.room.update({
-      where: { id: old.id },
-      data: { status: "CLOSED", closedAt: new Date(Date.now() - 31 * 24 * 3600_000) },
-    });
-    await db.roomMessage.create({ data: { roomId: old.id, senderId: host.id, content: "bye" } });
-
-    const result = await cleanupRooms();
-    expect(result.purged).toBe(1);
-    expect(await db.room.findUnique({ where: { id: old.id } })).toBeNull();
-    expect(await db.roomMessage.count({ where: { roomId: old.id } })).toBe(0);
+    const result = await runCleanup();
+    expect(result).toEqual({ staleInvites: 1, rateLimitBuckets: 1 });
+    expect(await db.groupInvite.findMany({ select: { inviteeId: true } })).toEqual([{ inviteeId: other.id }]);
+    expect(await runCleanup()).toEqual({ staleInvites: 0, rateLimitBuckets: 0 });
   });
 });

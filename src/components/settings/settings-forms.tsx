@@ -24,7 +24,7 @@ function Section({ title, children }: { title: string; children: React.ReactNode
   );
 }
 
-export function ProfileForm({ user }: { user: { id: string; name: string; avatar: AvatarKey } }) {
+export function ProfileForm({ user }: { user: { id: string; name: string; username: string; avatar: AvatarKey } }) {
   const t = useT();
   const router = useRouter();
   const [name, setName] = useState(user.name);
@@ -65,6 +65,10 @@ export function ProfileForm({ user }: { user: { id: string; name: string; avatar
           </div>
         </div>
         <FieldError id="display-name-error" message={error} />
+        <div className="flex flex-col gap-2">
+          <Label htmlFor="username">{t.settings.username}</Label>
+          <Input id="username" value={`@${user.username}`} readOnly className="h-10 font-mono text-muted-foreground" />
+        </div>
         <fieldset>
           <legend className="mb-3 text-sm font-medium">{t.settings.avatar}</legend>
           <div className="flex flex-wrap gap-2.5">

@@ -1,99 +1,83 @@
 /**
- * Pure authorization rules for rooms. No I/O — every decision the services make
- * about "who can do what" is expressed here so it can be unit tested exhaustively.
+ * Pure rules for friends, groups and channels. No I/O — the decisions the
+ * services make about "who can do what" live here so they can be unit tested.
  */
 import type { ErrorCode } from "@/lib/errors";
-
-export type RoomStatusValue = "ACTIVE" | "CLOSED" | "EXPIRED";
-export type RoleValue = "HOST" | "VIEWER";
-
-export type RoomPolicyView = {
-  hostId: string;
-  status: RoomStatusValue;
-  expiresAt: Date;
-  isPrivate: boolean;
-  maxParticipants: number;
-  allowChat: boolean;
-  allowViewerMic: boolean;
-};
-
-export type MembershipView = {
-  role: RoleValue;
-  canSpeak: boolean;
-  removedAt: Date | null;
-} | null;
 
 export type Decision = { ok: true } | { ok: false; code: ErrorCode };
 
 const allow: Decision = { ok: true };
 const deny = (code: ErrorCode): Decision => ({ ok: false, code });
 
-/** Status taking the expiry timestamp into account (rows are expired lazily). */
-export function effectiveStatus(room: Pick<RoomPolicyView, "status" | "expiresAt">, now: Date): RoomStatusValue {
-  if (room.status === "ACTIVE" && room.expiresAt.getTime() <= now.getTime()) return "EXPIRED";
-  return room.status;
+/** One friendship row per pair of people, whichever of them asked first. */
+export function pairKey(a: string, b: string): string {
+  return a < b ? `${a}:${b}` : `${b}:${a}`;
 }
 
-function statusDecision(room: RoomPolicyView, now: Date): Decision {
-  const status = effectiveStatus(room, now);
-  if (status === "CLOSED") return deny("ROOM_CLOSED");
-  if (status === "EXPIRED") return deny("ROOM_EXPIRED");
+export type ExistingFriendship = { requesterId: string; status: "PENDING" | "ACCEPTED" } | null;
+
+/**
+ * What "add <user> as a friend" does, given any existing row for the pair:
+ * create a request, accept theirs (they already asked us), or refuse.
+ */
+export function friendRequestAction(
+  actorId: string,
+  targetId: string,
+  existing: ExistingFriendship,
+): { ok: true; action: "create" | "accept" } | { ok: false; code: ErrorCode } {
+  if (actorId === targetId) return { ok: false, code: "CANNOT_FRIEND_SELF" };
+  if (!existing) return { ok: true, action: "create" };
+  if (existing.status === "ACCEPTED") return { ok: false, code: "ALREADY_FRIENDS" };
+  if (existing.requesterId === actorId) return { ok: false, code: "REQUEST_ALREADY_SENT" };
+  return { ok: true, action: "accept" };
+}
+
+export type MembershipRole = "OWNER" | "MEMBER" | null;
+
+/** Read the group, post in its channels, join its voice channels, invite friends. */
+export function canUseGroup(role: MembershipRole): Decision {
+  return role ? allow : deny("NOT_FOUND");
+}
+
+/** Rename/delete the group, manage channels, remove members. */
+export function canManageGroup(role: MembershipRole): Decision {
+  if (!role) return deny("NOT_FOUND");
+  return role === "OWNER" ? allow : deny("OWNER_ONLY");
+}
+
+/** The owner can't simply walk away from a group; they delete it instead. */
+export function canLeaveGroup(role: MembershipRole): Decision {
+  if (!role) return deny("NOT_FOUND");
+  return role === "OWNER" ? deny("OWNER_CANNOT_LEAVE") : allow;
+}
+
+export function canRemoveMember(actorRole: MembershipRole, actorId: string, targetId: string, targetRole: MembershipRole): Decision {
+  const manage = canManageGroup(actorRole);
+  if (!manage.ok) return manage;
+  if (!targetRole) return deny("NOT_FOUND");
+  if (actorId === targetId || targetRole === "OWNER") return deny("FORBIDDEN");
   return allow;
 }
 
-/** Can this user enter the room page / get a media token? */
-export function canAccessRoom(room: RoomPolicyView, membership: MembershipView, userId: string, now: Date): Decision {
-  if (room.hostId === userId) return statusDecision(room, now);
-  if (!membership) return deny(room.isPrivate ? "NOT_FOUND" : "FORBIDDEN");
-  if (membership.removedAt) return deny("REMOVED_FROM_ROOM");
-  return statusDecision(room, now);
-}
-
-/**
- * Can this user become a member? `viaInvite` = they presented the secret invite code.
- * Public (non-private) rooms can also be joined from the room URL by any signed-in user.
- */
-export function canJoinRoom(
-  room: RoomPolicyView,
-  membership: MembershipView,
-  userId: string,
-  now: Date,
-  viaInvite: boolean,
-): Decision {
-  if (room.hostId === userId) return statusDecision(room, now);
-  if (membership?.removedAt) return deny("REMOVED_FROM_ROOM");
-  if (!membership && room.isPrivate && !viaInvite) return deny("NOT_FOUND");
-  return statusDecision(room, now);
-}
-
-/** Host-only management actions (settings, invite reset, kick, mute, close). */
-export function canManageRoom(room: RoomPolicyView, userId: string, now: Date): Decision {
-  if (room.hostId !== userId) return deny("HOST_ONLY");
-  return statusDecision(room, now);
-}
-
-export function canPostMessage(room: RoomPolicyView, membership: MembershipView, userId: string, now: Date): Decision {
-  const access = canAccessRoom(room, membership, userId, now);
-  if (!access.ok) return access;
-  if (room.hostId !== userId && !room.allowChat) return deny("CHAT_DISABLED");
+/** Inviting needs friendship: you can only bring people you know into a group. */
+export function canInvite(input: {
+  inviterRole: MembershipRole;
+  areFriends: boolean;
+  inviteeIsMember: boolean;
+  alreadyInvited: boolean;
+  memberCount: number;
+  maxMembers: number;
+}): Decision {
+  if (!input.inviterRole) return deny("NOT_FOUND");
+  if (!input.areFriends) return deny("NOT_FRIENDS");
+  if (input.inviteeIsMember) return deny("ALREADY_MEMBER");
+  if (input.alreadyInvited) return deny("ALREADY_INVITED");
+  if (input.memberCount >= input.maxMembers) return deny("GROUP_FULL");
   return allow;
 }
 
-/** Only hosts may publish screen share video/audio. */
-export function canPublishScreen(role: RoleValue): boolean {
-  return role === "HOST";
-}
-
-export function canUseMicrophone(room: Pick<RoomPolicyView, "allowViewerMic">, membership: MembershipView): boolean {
-  if (!membership || membership.removedAt) return false;
-  if (membership.role === "HOST") return true;
-  return room.allowViewerMic && membership.canSpeak;
-}
-
-/**
- * Capacity check for a viewer about to connect. `connectedViewers` must exclude
- * the host and the requesting user (reconnecting users never count against themselves).
- */
-export function hasCapacity(connectedViewers: number, maxParticipants: number): boolean {
-  return connectedViewers < maxParticipants;
+/** A group always keeps at least one text channel. */
+export function canDeleteChannel(channel: { type: "TEXT" | "VOICE" }, textChannelCount: number): Decision {
+  if (channel.type === "TEXT" && textChannelCount <= 1) return deny("LAST_TEXT_CHANNEL");
+  return allow;
 }

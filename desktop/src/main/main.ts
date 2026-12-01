@@ -46,11 +46,10 @@ app.commandLine.appendSwitch("disable-renderer-backgrounding");
 app.commandLine.appendSwitch("disable-background-timer-throttling");
 app.commandLine.appendSwitch("disable-backgrounding-occluded-windows");
 app.commandLine.appendSwitch("disable-features", "CalculateNativeWinOcclusion");
-// Let WebRTC use the GPU's H.264 encoder (Intel Quick Sync, NVIDIA NVENC, AMD VCN)
-// for the constrained-baseline profile WebRTC negotiates. Without it Chromium
-// falls back to the OpenH264 software encoder (~30–40 ms per 1080p frame, i.e.
-// ~25 fps); with it 1080p encodes on the GPU and 60–120 fps become possible.
-app.commandLine.appendSwitch("enable-features", "PlatformH264CbpEncoding");
+// Not enabled on purpose: "PlatformH264CbpEncoding" (GPU H.264 for WebRTC). In
+// voice channels the screen share starts after the microphone, and a single
+// hardware H.264 layer then never lifted WebRTC's bandwidth estimate (~3 fps),
+// while letting it rescale crashed the page. Screen shares default to VP8.
 
 app.setAppUserModelId("app.watchtogether.desktop");
 
@@ -339,7 +338,7 @@ function start(): void {
   const override = serverOverride ? parseServerInput(serverOverride) : null;
   const saved = getSettings().server;
   if (override?.ok) openServer(override.target);
-  else if (saved) openServer({ origin: saved, url: `${saved}/dashboard` });
+  else if (saved) openServer({ origin: saved, url: `${saved}/app` });
   else showConnectScreen();
 }
 

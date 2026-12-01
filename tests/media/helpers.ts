@@ -9,10 +9,10 @@ export async function preferSource(context: BrowserContext, surface: "monitor" |
   await context.addInitScript((value) => window.localStorage.setItem("wt.surface", JSON.stringify(value)), surface);
 }
 
-/** Host starts sharing. Chromium's fake UI auto-accepts the picker (1920×1080 synthetic screen + audio). */
-export async function startSharing(host: Page) {
-  await host.getByTestId("stage-share-button").click();
-  await expect(host.getByTestId("live-badge")).toBeVisible({ timeout: 30_000 });
+/** Start sharing from the voice controls. Chromium's fake UI auto-accepts the picker (synthetic screen + audio). */
+export async function startSharing(page: Page) {
+  await page.getByTestId("share-button").click();
+  await expect(page.getByTestId("stop-share-button")).toBeVisible({ timeout: 30_000 });
 }
 
 /** Wait until the stage video element is actually rendering decoded frames. */

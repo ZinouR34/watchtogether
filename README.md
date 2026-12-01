@@ -1,23 +1,24 @@
 # WatchTogether
 
-Private watch parties with live screen sharing. A host creates a room, shares
-their screen (with system or tab audio where the browser supports it), and up to
-10 friends watch the same live stream through a private invitation link, with
-voice and text chat built in.
+A desktop app for hanging out with friends: add friends by username, create
+**groups**, invite your friends into them, chat in **text channels**, and talk in
+**voice channels** where anyone can **share their screen** — with sound, up to
+1080p at 120 fps.
 
-- **Live screen streaming** via `getDisplayMedia` → **LiveKit SFU** (one upstream
+- **Friends**: add by @username, accept / decline / remove, see who is online and in which voice channel.
+- **Groups** with text and voice channels; the owner manages channels and members;
+  members invite their **friends** (who accept or decline). Everything updates live
+  (Server-Sent Events).
+- **Voice channels**: stay connected while browsing, mute / deafen, speaking
+  indicators, per-person volume.
+- **Screen sharing in voice** via `getDisplayMedia` → **LiveKit SFU** (one upstream
   track, fan-out to viewers, simulcast + adaptive streaming). Presets: 480p, 720p,
-  1080p at **30, 60 or 120 fps**; VP8 or H.264 ("Auto" picks the GPU H.264 encoder
-  when the machine has one).
+  1080p at **30, 60 or 120 fps**; VP8 (default, with simulcast) or H.264.
 - **Windows desktop app** ([desktop/](desktop/), Electron): native screen/window
   picker with system audio, and the **Theater** — plays a movie file or website
   inside the app and streams it directly at up to the display's refresh rate, with
   only the movie's sound (no voice-chat echo). See [Desktop app](docs/DESKTOP.md).
-- **Voice chat** with mute, device selection, speaking indicators, per-person volume,
-  host-controlled mic permissions.
-- **Real-time chat**, persisted and room-scoped, broadcast by the server.
-- **Private rooms**: invite links (rotatable), capacity 1–10 viewers, lifetimes
-  1–24 h, kick/ban, close room, automatic expiry and cleanup.
+- **Text channels**: persisted history, live delivery, unread markers, member list.
 - **Auth.js** credentials auth with revocable sessions; Postgres + Prisma 7.
 - Next.js 16 (App Router) · React 19 · TypeScript · Tailwind 4 · shadcn/ui · Lucide.
 
@@ -38,12 +39,12 @@ npm run db:deploy           # apply migrations
 npm run dev                 # http://localhost:3000
 ```
 
-Open http://localhost:3000, create an account, create a room, and open the invite
-link in another browser profile (or another computer — see below).
+Open http://localhost:3000 (or the desktop app: `npm run desktop:dev`), create an
+account, and create a second account in another browser profile to add as a friend.
 
-### Watch with friends over the internet (from your computer)
+### Use it with friends over the internet (from your computer)
 
-`npm run share` puts your local app online for a watch party without renting a server:
+`npm run share` puts your local server online without renting one:
 
 1. Create a free project at [cloud.livekit.io](https://cloud.livekit.io) (LiveKit Cloud relays
    the video/audio to your friends; check its free-plan limits). In **Settings → Keys** create
@@ -54,11 +55,13 @@ link in another browser profile (or another computer — see below).
    (free, no account needed for quick tunnels).
 4. With Postgres running (`npm run infra:up`), run `npm run share`. It builds the app,
    opens a public `https://….trycloudflare.com` address and prints it.
-5. Open that address yourself (not `localhost`), sign in, create a room and send the
-   invite link to your friends.
+5. Paste that address into the desktop app (or open it), sign in, add your friends by
+   username and invite them into a group.
 
-Your computer must stay on with `npm run share` running for the whole party. The public
-address changes every time you start it, so send a fresh invite link each time.
+Your computer must stay on with `npm run share` running. Quick tunnels get a **new
+address every time**, so your friends must paste the new one into their app each time —
+for a permanent group of friends, use a fixed address instead (a Cloudflare *named*
+tunnel with your own domain, or a small server; see the deployment guide).
 
 ### Desktop app (Windows)
 
@@ -112,7 +115,9 @@ Desktop **Chrome** and **Edge** (current versions) are the targets.
 | Share screen / window / tab | ✓ | ✓ | screen & window only |
 | Share system audio (entire screen) | ✓ | ✗ (tab audio only) | ✗ |
 | Share tab audio | ✓ | ✓ | ✗ |
-| Watch, voice & text chat | ✓ | ✓ | ✓ (best effort) |
+| Voice & text chat, watching shares | ✓ | ✓ | ✓ (best effort) |
+
+The desktop app adds the Theater, the native share picker and system audio on Windows.
 
 ## Known limitations
 

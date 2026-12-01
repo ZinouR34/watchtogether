@@ -8,6 +8,7 @@ import { auth } from "./index";
 export type CurrentUser = {
   id: string;
   name: string;
+  username: string;
   email: string;
   avatar: string | null;
   createdAt: Date;
@@ -26,11 +27,18 @@ export const getCurrentUser = cache(async (): Promise<CurrentUser | null> => {
 
   const user = await db.user.findUnique({
     where: { id: userId },
-    select: { id: true, name: true, email: true, avatar: true, createdAt: true, sessionVersion: true },
+    select: { id: true, name: true, username: true, email: true, avatar: true, createdAt: true, sessionVersion: true },
   });
   if (!user || user.sessionVersion !== (session.user.sv ?? 0)) return null;
 
-  return { id: user.id, name: user.name, email: user.email, avatar: user.avatar, createdAt: user.createdAt };
+  return {
+    id: user.id,
+    name: user.name,
+    username: user.username,
+    email: user.email,
+    avatar: user.avatar,
+    createdAt: user.createdAt,
+  };
 });
 
 /** For Server Components / pages: redirect to login when signed out. */

@@ -80,15 +80,10 @@ describe("frame rates", () => {
     expect(displayVideoConstraints(resolvePreset("1080p", 120), "browser").frameRate).toEqual({ ideal: 120, max: 120 });
   });
 
-  it("auto picks GPU H.264 above 30 fps, VP8 otherwise", () => {
-    expect(resolveCodec("auto", 30, true)).toBe("vp8");
-    expect(resolveCodec("auto", 60, true)).toBe("h264");
-    expect(resolveCodec("auto", 120, true)).toBe("h264");
-    // no hardware encoder: OpenH264 is too slow, VP8 is the faster software encoder
-    expect(resolveCodec("auto", 120, false)).toBe("vp8");
-    expect(resolveCodec("auto", 120)).toBe("vp8");
-    expect(resolveCodec("vp8", 120, true)).toBe("vp8");
-    expect(resolveCodec("h264", 30)).toBe("h264");
+  it("auto is VP8; explicit choices are kept", () => {
+    expect(resolveCodec("auto")).toBe("vp8");
+    expect(resolveCodec("vp8")).toBe("vp8");
+    expect(resolveCodec("h264")).toBe("h264");
     expect(isCodecPreference("auto")).toBe(true);
     expect(isCodecPreference("av1")).toBe(false);
   });

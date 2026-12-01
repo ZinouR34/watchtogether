@@ -1,22 +1,30 @@
 import { randomBytes } from "node:crypto";
 import { db } from "@/lib/db/client";
-import { createRoom } from "@/lib/services/rooms";
+import { acceptFriendRequest, sendFriendRequest } from "@/lib/services/friends";
+import { createGroup } from "@/lib/services/groups";
 import { registerUser } from "@/lib/services/users";
-import { createRoomSchema } from "@/lib/validation/room";
+import { createGroupSchema } from "@/lib/validation/social";
 
 let counter = 0;
 
-export async function makeUser(name = "User") {
+export type TestUser = { id: string; name: string; username: string; email: string; avatar: string | null };
+
+export async function makeUser(name = "User"): Promise<TestUser> {
   counter += 1;
-  const email = `${name.toLowerCase().replace(/\W/g, "")}${counter}-${randomBytes(3).toString("hex")}@example.test`;
-  const user = await registerUser({ name: `${name} ${counter}`, email, password: "secret123abc" }, null);
-  return { id: user.id, name: user.name, email, avatar: null as string | null };
+  const username = `${name.toLowerCase().replace(/\W/g, "")}${counter}_${randomBytes(3).toString("hex")}`;
+  const email = `${username}@example.test`;
+  const user = await registerUser({ name: `${name} ${counter}`, username, email, password: "secret123abc" }, null);
+  return { id: user.id, name: user.name, username, email, avatar: null };
 }
 
-export async function makeRoom(host: { id: string; name: string; avatar: string | null }, overrides: Partial<Parameters<typeof createRoom>[1]> = {}) {
-  // Same validation/normalisation path as POST /api/rooms.
-  const input = createRoomSchema.parse({ name: "Movie night", ...overrides });
-  const room = await createRoom(host, input);
-  const row = await db.room.findUniqueOrThrow({ where: { id: room.id }, select: { inviteCode: true } });
-  return { ...room, inviteCode: row.inviteCode };
+/** a sends a request, b accepts. */
+export async function makeFriends(a: TestUser, b: TestUser) {
+  await sendFriendRequest(a, b.username);
+  const row = await db.friendship.findFirstOrThrow({ where: { requesterId: a.id, addresseeId: b.id } });
+  await acceptFriendRequest(b, row.id);
+}
+
+/** Same validation path as POST /api/groups. */
+export async function makeGroup(owner: TestUser, name = "Movie night") {
+  return createGroup(owner, createGroupSchema.parse({ name }));
 }

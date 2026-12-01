@@ -130,10 +130,13 @@ The runtime image runs as a non-root user and exposes a healthcheck on
 
 ## 7. Scaling notes
 
-- The app is stateless (JWT sessions, rate limits in Postgres) — run several
-  replicas behind a load balancer. Set `ROOM_CLEANUP_INTERVAL_MS=0` on all but one
-  replica, or use the cron endpoint; cleanup is idempotent anyway.
-- One LiveKit node easily serves many 11-person rooms; for more, run a LiveKit
+- Run **one** app instance: live updates (event streams, presence, who is in voice)
+  live in an in-process hub. Several replicas would need a shared bus (Redis pub/sub or
+  Postgres LISTEN/NOTIFY) behind `hub.publish` — see ARCHITECTURE.md. Everything else
+  (JWT sessions, rate limits in Postgres) is already stateless.
+- Event streams are long-lived HTTP responses: proxies must not buffer them (the app
+  sends `X-Accel-Buffering: no` and a keep-alive every 25 s).
+- One LiveKit node easily serves many 25-person voice channels; for more, run a LiveKit
   cluster with Redis (see LiveKit docs) or use LiveKit Cloud.
 - Use connection pooling (e.g. PgBouncer) if you run many app replicas.
 

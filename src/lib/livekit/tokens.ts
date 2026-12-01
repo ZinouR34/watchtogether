@@ -1,38 +1,28 @@
 import { AccessToken, TrackSource, type VideoGrant } from "livekit-server-sdk";
 import { LIVEKIT_ROOM_PREFIX } from "@/lib/constants";
 
-export type RoomRole = "HOST" | "VIEWER";
-
-export function liveKitRoomName(roomId: string): string {
-  return `${LIVEKIT_ROOM_PREFIX}${roomId}`;
+/** Every voice channel is one LiveKit room. */
+export function voiceRoomName(channelId: string): string {
+  return `${LIVEKIT_ROOM_PREFIX}${channelId}`;
 }
 
-export function roomIdFromLiveKitName(name: string): string | null {
+export function channelIdFromRoomName(name: string): string | null {
   return name.startsWith(LIVEKIT_ROOM_PREFIX) ? name.slice(LIVEKIT_ROOM_PREFIX.length) : null;
 }
 
-export type PublishPermissionInput = {
-  role: RoomRole;
-  /** Per-participant mic permission (host-controlled). */
-  canSpeak: boolean;
-  /** Room-wide switch: may viewers use voice chat at all. */
-  allowViewerMic: boolean;
-};
+/** What a member may publish in a voice channel: their voice and their screen (+ its sound). */
+export const VOICE_PUBLISH_SOURCES: TrackSource[] = [
+  TrackSource.MICROPHONE,
+  TrackSource.SCREEN_SHARE,
+  TrackSource.SCREEN_SHARE_AUDIO,
+];
 
 /**
- * Which track sources a participant may publish. This is THE enforcement point
- * for "host-only streaming": viewers can never publish screen share tracks,
- * because the SFU rejects sources not listed in their token.
+ * The SFU enforces this grant: members can join exactly this room and publish
+ * voice + screen share. Nobody may publish data packets (all text goes through
+ * the server) or change their own name/metadata.
  */
-export function allowedPublishSources(input: PublishPermissionInput): TrackSource[] {
-  if (input.role === "HOST") {
-    return [TrackSource.SCREEN_SHARE, TrackSource.SCREEN_SHARE_AUDIO, TrackSource.MICROPHONE];
-  }
-  return input.canSpeak && input.allowViewerMic ? [TrackSource.MICROPHONE] : [];
-}
-
-export function buildVideoGrant(roomName: string, input: PublishPermissionInput): VideoGrant {
-  const sources = allowedPublishSources(input);
+export function buildVoiceGrant(roomName: string): VideoGrant {
   return {
     room: roomName,
     roomJoin: true,
@@ -40,50 +30,47 @@ export function buildVideoGrant(roomName: string, input: PublishPermissionInput)
     roomAdmin: false,
     roomList: false,
     canSubscribe: true,
-    canPublish: sources.length > 0,
-    canPublishSources: sources,
-    // Only the server publishes data (chat, room events) so messages can't be spoofed.
+    canPublish: true,
+    canPublishSources: VOICE_PUBLISH_SOURCES,
     canPublishData: false,
     canUpdateOwnMetadata: false,
     hidden: false,
   };
 }
 
-export type ParticipantMetadata = {
-  role: RoomRole;
-  avatar: string;
-};
+export type ParticipantMetadata = { avatar: string; username: string };
 
 export function parseParticipantMetadata(metadata: string | undefined | null): ParticipantMetadata | null {
   if (!metadata) return null;
   try {
     const value = JSON.parse(metadata) as Partial<ParticipantMetadata>;
-    if (value.role !== "HOST" && value.role !== "VIEWER") return null;
-    return { role: value.role, avatar: typeof value.avatar === "string" ? value.avatar : "violet" };
+    return {
+      avatar: typeof value.avatar === "string" ? value.avatar : "violet",
+      username: typeof value.username === "string" ? value.username : "",
+    };
   } catch {
     return null;
   }
 }
 
-export type CreateTokenParams = {
+export type CreateVoiceTokenParams = {
   apiKey: string;
   apiSecret: string;
-  roomId: string;
+  channelId: string;
   identity: string;
   name: string;
   metadata: ParticipantMetadata;
-  permissions: PublishPermissionInput;
   /** Token lifetime. Connected clients are refreshed by the SFU automatically. */
   ttlSeconds?: number;
 };
 
-export async function createParticipantToken(params: CreateTokenParams): Promise<string> {
+export async function createVoiceToken(params: CreateVoiceTokenParams): Promise<string> {
   const token = new AccessToken(params.apiKey, params.apiSecret, {
     identity: params.identity,
     name: params.name,
     metadata: JSON.stringify(params.metadata),
     ttl: params.ttlSeconds ?? 60 * 60,
   });
-  token.addGrant(buildVideoGrant(liveKitRoomName(params.roomId), params.permissions));
+  token.addGrant(buildVoiceGrant(voiceRoomName(params.channelId)));
   return token.toJwt();
 }

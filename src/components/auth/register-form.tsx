@@ -12,7 +12,7 @@ import { ApiError, apiFetch } from "@/lib/api/client";
 import { useT } from "@/lib/i18n/client";
 import { FieldError } from "./auth-card";
 
-type Fields = Partial<Record<"name" | "email" | "password" | "confirm", string>>;
+type Fields = Partial<Record<"name" | "username" | "email" | "password" | "confirm", string>>;
 
 export function RegisterForm({ callbackUrl }: { callbackUrl: string }) {
   const t = useT();
@@ -27,6 +27,7 @@ export function RegisterForm({ callbackUrl }: { callbackUrl: string }) {
     setFields({});
     const form = new FormData(event.currentTarget);
     const name = String(form.get("name") ?? "");
+    const username = String(form.get("username") ?? "").trim().replace(/^@/, "");
     const email = String(form.get("email") ?? "");
     const password = String(form.get("password") ?? "");
     if (password !== String(form.get("confirm") ?? "")) {
@@ -36,7 +37,7 @@ export function RegisterForm({ callbackUrl }: { callbackUrl: string }) {
 
     setPending(true);
     try {
-      await apiFetch("/api/auth/register", { method: "POST", body: { name, email, password } });
+      await apiFetch("/api/auth/register", { method: "POST", body: { name, username, email, password } });
       const result = await signIn("credentials", { email, password, redirect: false });
       if (!result || result.error) {
         router.replace(`/login?callbackUrl=${encodeURIComponent(callbackUrl)}`);
@@ -48,6 +49,7 @@ export function RegisterForm({ callbackUrl }: { callbackUrl: string }) {
       if (err instanceof ApiError) {
         if (err.code === "VALIDATION_ERROR") setFields(err.fields as Fields);
         else if (err.code === "EMAIL_TAKEN") setFields({ email: err.message });
+        else if (err.code === "USERNAME_TAKEN") setFields({ username: err.message });
         else setError(err.message);
       } else {
         setError(t.errors.INTERNAL);
@@ -77,6 +79,33 @@ export function RegisterForm({ callbackUrl }: { callbackUrl: string }) {
           className="h-10"
         />
         <FieldError id="name-error" message={fields.name} />
+      </div>
+      <div className="flex flex-col gap-2">
+        <Label htmlFor="username">{t.auth.username}</Label>
+        <div className="relative">
+          <span className="pointer-events-none absolute inset-y-0 start-3 flex items-center text-sm text-muted-foreground">@</span>
+          <Input
+            id="username"
+            name="username"
+            autoComplete="username"
+            autoCapitalize="none"
+            spellCheck={false}
+            placeholder={t.auth.usernamePlaceholder}
+            required
+            maxLength={32}
+            aria-invalid={!!fields.username}
+            aria-describedby={fields.username ? "username-error" : "username-hint"}
+            className="h-10 ps-7"
+            data-testid="register-username"
+          />
+        </div>
+        {fields.username ? (
+          <FieldError id="username-error" message={fields.username} />
+        ) : (
+          <p id="username-hint" className="text-xs text-muted-foreground">
+            {t.auth.usernameHint}
+          </p>
+        )}
       </div>
       <div className="flex flex-col gap-2">
         <Label htmlFor="email">{t.auth.email}</Label>

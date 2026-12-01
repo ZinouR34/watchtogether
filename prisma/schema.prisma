@@ -1,5 +1,6 @@
-// WatchTogether data model.
-// Active media streams are NOT stored here — LiveKit owns all real-time media.
+// WatchTogether data model: people, friendships, groups with text and voice channels.
+// Live media (voice, screen shares) is NOT stored here — LiveKit owns it, and who is
+// connected to which voice channel lives in the server's realtime hub.
 
 generator client {
   provider = "prisma-client"
@@ -10,20 +11,27 @@ datasource db {
   provider = "postgresql"
 }
 
-enum RoomStatus {
-  ACTIVE
-  CLOSED
-  EXPIRED
+enum FriendshipStatus {
+  PENDING
+  ACCEPTED
 }
 
-enum ParticipantRole {
-  HOST
-  VIEWER
+enum GroupRole {
+  OWNER
+  MEMBER
+}
+
+enum ChannelType {
+  TEXT
+  VOICE
 }
 
 model User {
   id             String   @id @default(cuid())
+  /// Display name (free text, not unique).
   name           String   @db.VarChar(50)
+  /// Unique handle people use to add each other as friends. Always lower-case.
+  username       String   @unique @db.VarChar(32)
   /// Always stored lower-cased.
   email          String   @unique @db.VarChar(254)
   passwordHash   String
@@ -34,70 +42,106 @@ model User {
   createdAt      DateTime @default(now())
   updatedAt      DateTime @updatedAt
 
-  hostedRooms    Room[]            @relation("RoomHost")
-  participations RoomParticipant[]
-  messages       RoomMessage[]
+  friendRequestsSent     Friendship[]     @relation("FriendshipRequester")
+  friendRequestsReceived Friendship[]     @relation("FriendshipAddressee")
+  ownedGroups            Group[]          @relation("GroupOwner")
+  memberships            GroupMember[]
+  messages               ChannelMessage[]
+  invitesSent            GroupInvite[]    @relation("InviteSender")
+  invitesReceived        GroupInvite[]    @relation("InviteRecipient")
 }
 
-model Room {
-  id              String     @id @default(cuid())
-  name            String     @db.VarChar(80)
-  hostId          String
-  /// Secret invitation token (128-bit, base64url). Regenerating it revokes old links.
-  inviteCode      String     @unique @db.VarChar(64)
-  /// true = invitation link required; false = any signed-in user with the room link may join.
-  isPrivate       Boolean    @default(true)
-  /// Maximum concurrent viewers in addition to the host (1–10).
-  maxParticipants Int        @default(10)
-  status          RoomStatus @default(ACTIVE)
-  /// Participant permissions (host-controlled).
-  allowChat       Boolean    @default(true)
-  allowViewerMic  Boolean    @default(true)
-  createdAt       DateTime   @default(now())
-  updatedAt       DateTime   @updatedAt
-  expiresAt       DateTime
-  closedAt        DateTime?
+/// One row per pair of people: a pending request or an accepted friendship.
+model Friendship {
+  id          String           @id @default(cuid())
+  /// "<smaller user id>:<larger user id>" — makes A→B and B→A the same row.
+  pairKey     String           @unique @db.VarChar(80)
+  requesterId String
+  addresseeId String
+  status      FriendshipStatus @default(PENDING)
+  createdAt   DateTime         @default(now())
+  acceptedAt  DateTime?
 
-  host         User              @relation("RoomHost", fields: [hostId], references: [id], onDelete: Cascade)
-  participants RoomParticipant[]
-  messages     RoomMessage[]
+  requester User @relation("FriendshipRequester", fields: [requesterId], references: [id], onDelete: Cascade)
+  addressee User @relation("FriendshipAddressee", fields: [addresseeId], references: [id], onDelete: Cascade)
 
-  @@index([hostId, status])
-  @@index([status, expiresAt])
+  @@index([requesterId, status])
+  @@index([addresseeId, status])
 }
 
-model RoomParticipant {
-  id       String          @id @default(cuid())
-  roomId   String
-  userId   String
-  role     ParticipantRole @default(VIEWER)
-  /// Host can revoke an individual viewer's microphone.
-  canSpeak Boolean         @default(true)
-  /// Set when the host removes the participant. Removed users cannot re-join.
-  removedAt DateTime?
-  joinedAt DateTime        @default(now())
-  /// Last time the participant left (null while present / never left).
-  leftAt   DateTime?
-
-  room Room @relation(fields: [roomId], references: [id], onDelete: Cascade)
-  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
-
-  @@unique([roomId, userId])
-  @@index([userId, joinedAt])
-}
-
-model RoomMessage {
+model Group {
   id        String   @id @default(cuid())
-  roomId    String
+  name      String   @db.VarChar(50)
+  /// Icon gradient key (same palette as avatars).
+  icon      String?  @db.VarChar(32)
+  ownerId   String
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  owner    User          @relation("GroupOwner", fields: [ownerId], references: [id], onDelete: Cascade)
+  members  GroupMember[]
+  channels Channel[]
+  invites  GroupInvite[]
+
+  @@index([ownerId])
+}
+
+model GroupMember {
+  id       String    @id @default(cuid())
+  groupId  String
+  userId   String
+  role     GroupRole @default(MEMBER)
+  joinedAt DateTime  @default(now())
+
+  group Group @relation(fields: [groupId], references: [id], onDelete: Cascade)
+  user  User  @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([groupId, userId])
+  @@index([userId])
+}
+
+model Channel {
+  id        String      @id @default(cuid())
+  groupId   String
+  name      String      @db.VarChar(32)
+  type      ChannelType
+  position  Int         @default(0)
+  createdAt DateTime    @default(now())
+
+  group    Group            @relation(fields: [groupId], references: [id], onDelete: Cascade)
+  messages ChannelMessage[]
+
+  @@index([groupId, type, position])
+}
+
+model ChannelMessage {
+  id        String   @id @default(cuid())
+  channelId String
   senderId  String
-  content   String   @db.VarChar(500)
+  content   String   @db.VarChar(2000)
   createdAt DateTime @default(now())
 
-  room   Room @relation(fields: [roomId], references: [id], onDelete: Cascade)
-  sender User @relation(fields: [senderId], references: [id], onDelete: Cascade)
+  channel Channel @relation(fields: [channelId], references: [id], onDelete: Cascade)
+  sender  User    @relation(fields: [senderId], references: [id], onDelete: Cascade)
 
-  @@index([roomId, createdAt])
+  @@index([channelId, createdAt])
   @@index([senderId, createdAt])
+}
+
+/// A member inviting one of their friends into a group. The friend accepts or declines.
+model GroupInvite {
+  id        String   @id @default(cuid())
+  groupId   String
+  inviterId String
+  inviteeId String
+  createdAt DateTime @default(now())
+
+  group   Group @relation(fields: [groupId], references: [id], onDelete: Cascade)
+  inviter User  @relation("InviteSender", fields: [inviterId], references: [id], onDelete: Cascade)
+  invitee User  @relation("InviteRecipient", fields: [inviteeId], references: [id], onDelete: Cascade)
+
+  @@unique([groupId, inviteeId])
+  @@index([inviteeId])
 }
 
 /// Fixed-window rate limiting shared across app instances.

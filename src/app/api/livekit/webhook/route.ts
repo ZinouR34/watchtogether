@@ -1,13 +1,14 @@
 import { NextResponse } from "next/server";
 import { WebhookReceiver } from "livekit-server-sdk";
-import { db } from "@/lib/db/client";
 import { getEnv } from "@/lib/env";
-import { roomIdFromLiveKitName } from "@/lib/livekit/tokens";
+import { channelIdFromRoomName } from "@/lib/livekit/tokens";
+import { onVoiceParticipantLeft } from "@/lib/services/voice";
 
 /**
  * LiveKit webhook receiver. Signature (JWT + body hash) is verified with the
- * API secret; unsigned or tampered requests are rejected. Keeps
- * RoomParticipant.leftAt accurate when users close the tab without leaving.
+ * API secret; unsigned or tampered requests are rejected. When someone's media
+ * connection ends without the app saying so (crash, network loss), they are
+ * taken out of the voice channel for everyone else.
  */
 export async function POST(request: Request) {
   const env = getEnv();
@@ -21,14 +22,8 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "invalid signature" }, { status: 401 });
   }
 
-  const roomId = event.room?.name ? roomIdFromLiveKitName(event.room.name) : null;
+  const channelId = event.room?.name ? channelIdFromRoomName(event.room.name) : null;
   const identity = event.participant?.identity;
-  if (roomId && identity) {
-    if (event.event === "participant_joined") {
-      await db.roomParticipant.updateMany({ where: { roomId, userId: identity }, data: { leftAt: null } });
-    } else if (event.event === "participant_left") {
-      await db.roomParticipant.updateMany({ where: { roomId, userId: identity }, data: { leftAt: new Date() } });
-    }
-  }
+  if (channelId && identity && event.event === "participant_left") await onVoiceParticipantLeft(channelId, identity);
   return NextResponse.json({ ok: true });
 }

@@ -11,7 +11,7 @@
  */
 export type QualityId = "480p" | "720p" | "1080p";
 export type VideoCodecId = "vp8" | "h264";
-/** "auto" picks H.264 (hardware encoders) above 30 fps and VP8 otherwise. */
+/** "auto" = VP8 with simulcast: the combination that measured reliable in voice channels. */
 export type CodecPreference = "auto" | VideoCodecId;
 export type FrameRate = 30 | 60 | 120;
 export type PreferredSurface = "monitor" | "window" | "browser";
@@ -111,22 +111,22 @@ export function resolvePreset(quality: QualityId, fps: FrameRate): QualityPreset
 }
 
 /**
- * Concrete codec for a preference. Above 30 fps "auto" uses H.264 when the
- * browser encodes it on the GPU (Intel Quick Sync, NVIDIA NVENC, AMD VCN — see
- * `detectHardwareH264`), which keeps 1080p at 60–120 fps cheap. Without a
- * hardware encoder H.264 means OpenH264 (~30–40 ms per 1080p frame), so VP8 —
- * the faster software encoder — is used instead.
+ * Concrete codec for a preference. "auto" is VP8: it is published with a lower
+ * simulcast layer, which makes WebRTC's bandwidth estimate ramp up quickly even
+ * when the screen share starts after the microphone (always the case in voice
+ * channels). Measured on Chromium 146: a single hardware-encoded H.264 layer
+ * added after the mic stayed stuck at ~0.7 Mbps estimate / ~3 fps, and letting
+ * it scale its resolution crashed the page. H.264 stays available manually.
  */
-export function resolveCodec(preference: CodecPreference, fps: FrameRate, hardwareH264 = false): VideoCodecId {
-  if (preference !== "auto") return preference;
-  return fps > 30 && hardwareH264 ? "h264" : "vp8";
+export function resolveCodec(preference: CodecPreference): VideoCodecId {
+  return preference === "auto" ? "vp8" : preference;
 }
 
 /**
  * Whether a stream publishes its lower simulcast layer. Chromium encodes H.264
- * simulcast with one *software* encoder per layer (OpenH264: ~40 ms per 1080p
- * frame, i.e. stuck near 20 fps), but a single H.264 layer runs on the GPU
- * encoder. So above 30 fps H.264 goes out as one layer; VP8 keeps simulcast.
+ * simulcast with one OpenH264 software encoder per layer (~40 ms per 1080p frame,
+ * i.e. stuck near 20 fps), so above 30 fps H.264 goes out as one layer; VP8 keeps
+ * simulcast.
  */
 export function usesSimulcast(preset: QualityPreset, codec: VideoCodecId): boolean {
   return preset.simulcastLayers.length > 0 && !(codec === "h264" && preset.fps > 30);

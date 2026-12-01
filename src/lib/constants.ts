@@ -2,33 +2,30 @@
 
 export const APP_NAME = "WatchTogether";
 
-/** Platform-wide maximum number of viewers per room (in addition to the host). */
-export const MAX_VIEWERS = 10;
-
-/** Max active (non-expired, non-closed) rooms a single user can host at once. */
-export const MAX_ACTIVE_ROOMS_PER_HOST = 5;
-
-export const ROOM_NAME_MAX_LENGTH = 80;
 export const USER_NAME_MAX_LENGTH = 50;
-export const CHAT_MESSAGE_MAX_LENGTH = 500;
-export const CHAT_HISTORY_PAGE_SIZE = 50;
+export const USERNAME_MIN_LENGTH = 2;
+export const USERNAME_MAX_LENGTH = 32;
 
-/** Allowed room lifetimes, in hours. */
-export const ROOM_DURATION_OPTIONS = [1, 2, 4, 8, 12, 24] as const;
-export type RoomDurationHours = (typeof ROOM_DURATION_OPTIONS)[number];
-export const DEFAULT_ROOM_DURATION_HOURS: RoomDurationHours = 4;
+export const GROUP_NAME_MAX_LENGTH = 50;
+export const CHANNEL_NAME_MAX_LENGTH = 32;
 
-/** Days to keep closed/expired rooms (and their chat history) before purging. */
-export const ROOM_RETENTION_DAYS = 30;
+export const MESSAGE_MAX_LENGTH = 2000;
+export const MESSAGE_PAGE_SIZE = 50;
+
+/** Groups a user can belong to (owned + joined). */
+export const MAX_GROUPS_PER_USER = 100;
+export const MAX_GROUP_MEMBERS = 100;
+export const MAX_CHANNELS_PER_GROUP = 50;
+export const MAX_FRIENDS = 500;
+/** People connected to one voice channel at once (LiveKit room capacity). */
+export const VOICE_CHANNEL_CAPACITY = 25;
 
 /** LiveKit room names are namespaced so the SFU can be shared with other apps. */
-export const LIVEKIT_ROOM_PREFIX = "wt_";
-
-/** Data channel topics. Only the server publishes on these (clients lack canPublishData). */
-export const DATA_TOPIC = {
-  chat: "wt.chat",
-  room: "wt.room",
-} as const;
+export const LIVEKIT_ROOM_PREFIX = "wt_vc_";
 
 export const PASSWORD_MIN_LENGTH = 8;
 export const PASSWORD_MAX_LENGTH = 128;
+
+/** Default channels of a new group. */
+export const DEFAULT_TEXT_CHANNEL = "general";
+export const DEFAULT_VOICE_CHANNEL = "General";

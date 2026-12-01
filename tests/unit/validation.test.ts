@@ -1,20 +1,28 @@
 import { describe, expect, it } from "vitest";
-import { CHAT_MESSAGE_MAX_LENGTH, MAX_VIEWERS } from "@/lib/constants";
-import { changePasswordSchema, loginSchema, registerSchema, sanitizeDisplayText, updateProfileSchema } from "@/lib/validation/auth";
+import { MESSAGE_MAX_LENGTH } from "@/lib/constants";
 import {
-  chatMessageSchema,
-  createRoomSchema,
-  extractInviteCode,
+  changePasswordSchema,
+  loginSchema,
+  registerSchema,
+  sanitizeDisplayText,
+  updateProfileSchema,
+  usernameSchema,
+} from "@/lib/validation/auth";
+import {
+  createChannelSchema,
+  createGroupSchema,
+  friendRequestSchema,
   idSchema,
-  joinRoomSchema,
-  sanitizeChatMessage,
-  updateRoomSchema,
-} from "@/lib/validation/room";
+  messageSchema,
+  normaliseChannelName,
+  sanitizeMessageText,
+  voiceStateSchema,
+} from "@/lib/validation/social";
 
 describe("registerSchema", () => {
-  it("normalises email and trims the display name", () => {
-    const parsed = registerSchema.parse({ name: "  Alex   Doe ", email: "  Alex@Example.COM ", password: "secret123" });
-    expect(parsed).toEqual({ name: "Alex Doe", email: "alex@example.com", password: "secret123" });
+  it("normalises email, username and display name", () => {
+    const parsed = registerSchema.parse({ name: "  Alex   Doe ", username: " Alex.Doe ", email: "  Alex@Example.COM ", password: "secret123" });
+    expect(parsed).toEqual({ name: "Alex Doe", username: "alex.doe", email: "alex@example.com", password: "secret123" });
   });
 
   it.each([
@@ -23,17 +31,30 @@ describe("registerSchema", () => {
     ["no letter", "1234567890"],
     ["too long", `a1${"x".repeat(200)}`],
   ])("rejects weak password (%s)", (_label, password) => {
-    expect(registerSchema.safeParse({ name: "Alex", email: "a@b.co", password }).success).toBe(false);
+    expect(registerSchema.safeParse({ name: "Alex", username: "alex", email: "a@b.co", password }).success).toBe(false);
   });
 
   it("rejects invalid emails and names", () => {
-    expect(registerSchema.safeParse({ name: "Alex", email: "not-an-email", password: "secret123" }).success).toBe(false);
-    expect(registerSchema.safeParse({ name: "A", email: "a@b.co", password: "secret123" }).success).toBe(false);
-    expect(registerSchema.safeParse({ name: "x".repeat(51), email: "a@b.co", password: "secret123" }).success).toBe(false);
+    expect(registerSchema.safeParse({ name: "Alex", username: "alex", email: "not-an-email", password: "secret123" }).success).toBe(false);
+    expect(registerSchema.safeParse({ name: "A", username: "alex", email: "a@b.co", password: "secret123" }).success).toBe(false);
   });
 
   it("strips control and bidi-override characters from names", () => {
     expect(sanitizeDisplayText("Ev‮il\u0000 Name​")).toBe("Evil Name");
+  });
+});
+
+describe("usernames", () => {
+  it.each(["alex", "alex_99", "a.b", "zz"])("accepts %s", (value) => {
+    expect(usernameSchema.safeParse(value).success).toBe(true);
+  });
+
+  it.each(["a", "has space", "émile", ".alex", "alex.", "al..ex", "x".repeat(33), "alex!"])("rejects %s", (value) => {
+    expect(usernameSchema.safeParse(value).success).toBe(false);
+  });
+
+  it("friend requests accept @handles and any case", () => {
+    expect(friendRequestSchema.parse({ username: " @Alex_99 " })).toEqual({ username: "alex_99" });
   });
 });
 
@@ -57,72 +78,43 @@ describe("profile and password schemas", () => {
   });
 });
 
-describe("room schemas", () => {
-  it("applies defaults", () => {
-    expect(createRoomSchema.parse({ name: "Movie night" })).toEqual({
-      name: "Movie night",
-      isPrivate: true,
-      maxParticipants: MAX_VIEWERS,
-      durationHours: 4,
-    });
+describe("groups and channels", () => {
+  it("cleans group names and only accepts palette icons", () => {
+    expect(createGroupSchema.parse({ name: "  Movie​  night " })).toEqual({ name: "Movie night" });
+    expect(createGroupSchema.safeParse({ name: "   " }).success).toBe(false);
+    expect(createGroupSchema.safeParse({ name: "x".repeat(51) }).success).toBe(false);
+    expect(createGroupSchema.safeParse({ name: "ok", icon: "https://evil.example/i.png" }).success).toBe(false);
   });
 
-  it("enforces capacity bounds (1..10 viewers)", () => {
-    expect(createRoomSchema.safeParse({ name: "x", maxParticipants: 0 }).success).toBe(false);
-    expect(createRoomSchema.safeParse({ name: "x", maxParticipants: MAX_VIEWERS + 1 }).success).toBe(false);
-    expect(createRoomSchema.safeParse({ name: "x", maxParticipants: 2.5 }).success).toBe(false);
-    expect(createRoomSchema.safeParse({ name: "x", maxParticipants: 1 }).success).toBe(true);
+  it("text channels become kebab-case handles; voice channels keep their name", () => {
+    expect(normaliseChannelName("  Movie Talk! \u{1F3AC} ", "TEXT")).toBe("movie-talk");
+    expect(normaliseChannelName("Café Crème", "TEXT")).toBe("café-crème");
+    expect(normaliseChannelName("  Movie   Room \u{1F3AC} ", "VOICE")).toBe("Movie Room \u{1F3AC}");
+    expect(createChannelSchema.parse({ name: "Hello World", type: "TEXT" })).toEqual({ name: "hello-world", type: "TEXT" });
+    expect(createChannelSchema.safeParse({ name: "!!!", type: "TEXT" }).success).toBe(false);
+    expect(createChannelSchema.safeParse({ name: "x", type: "VIDEO" }).success).toBe(false);
+  });
+});
+
+describe("messages", () => {
+  it("keeps line breaks but strips control characters and excess blank lines", () => {
+    expect(sanitizeMessageText("  hi\r\nthere\u0000‮ \n\n\n\nbye  ")).toBe("hi\nthere\n\nbye");
   });
 
-  it("only accepts whitelisted lifetimes", () => {
-    expect(createRoomSchema.safeParse({ name: "x", durationHours: 3 }).success).toBe(false);
-    expect(createRoomSchema.safeParse({ name: "x", durationHours: 24 }).success).toBe(true);
+  it("enforces length", () => {
+    expect(messageSchema.safeParse({ content: "x".repeat(MESSAGE_MAX_LENGTH) }).success).toBe(true);
+    expect(messageSchema.safeParse({ content: "x".repeat(MESSAGE_MAX_LENGTH + 1) }).success).toBe(false);
+    expect(messageSchema.safeParse({ content: " \n " }).success).toBe(false);
   });
+});
 
-  it("rejects blank and overly long names", () => {
-    expect(createRoomSchema.safeParse({ name: "   " }).success).toBe(false);
-    expect(createRoomSchema.safeParse({ name: "x".repeat(81) }).success).toBe(false);
-  });
-
-  it("requires at least one field when updating", () => {
-    expect(updateRoomSchema.safeParse({}).success).toBe(false);
-    expect(updateRoomSchema.safeParse({ allowChat: false }).success).toBe(true);
-  });
-
-  it("validates ids strictly", () => {
+describe("ids and voice state", () => {
+  it("accepts cuid-like ids only", () => {
     expect(idSchema.safeParse("cmx3uvcbb0001xoqvo92ru6ne").success).toBe(true);
-    expect(idSchema.safeParse("../../etc/passwd").success).toBe(false);
-    expect(idSchema.safeParse("CMX3UVCBB0001XOQVO92RU6NE").success).toBe(false);
-  });
-});
-
-describe("invitation codes", () => {
-  const code = "AbCdEfGhIjKlMnOpQrStUv";
-
-  it("accepts bare codes and full links", () => {
-    expect(extractInviteCode(code)).toBe(code);
-    expect(extractInviteCode(`https://watch.example/join/${code}`)).toBe(code);
-    expect(extractInviteCode(`  http://localhost:3000/join/${code}?utm=x  `)).toBe(code);
-    expect(joinRoomSchema.parse({ invite: `https://watch.example/join/${code}` })).toEqual({ invite: code });
+    expect(idSchema.safeParse("../etc/passwd").success).toBe(false);
   });
 
-  it("rejects garbage", () => {
-    expect(extractInviteCode("short")).toBeNull();
-    expect(extractInviteCode("https://watch.example/room/abc")).toBeNull();
-    expect(extractInviteCode("javascript:alert(1)")).toBeNull();
-    expect(joinRoomSchema.safeParse({ invite: "nope" }).success).toBe(false);
-  });
-});
-
-describe("chat messages", () => {
-  it("trims, strips control characters and collapses blank lines", () => {
-    expect(sanitizeChatMessage("  hi\u0007 there\r\n\n\n\nbye‮ ")).toBe("hi there\n\nbye");
-  });
-
-  it("enforces the length limit after sanitising", () => {
-    expect(chatMessageSchema.safeParse({ content: "a".repeat(CHAT_MESSAGE_MAX_LENGTH) }).success).toBe(true);
-    expect(chatMessageSchema.safeParse({ content: "a".repeat(CHAT_MESSAGE_MAX_LENGTH + 1) }).success).toBe(false);
-    expect(chatMessageSchema.safeParse({ content: "   \n  " }).success).toBe(false);
-    expect(chatMessageSchema.safeParse({ content: 42 }).success).toBe(false);
+  it("defaults voice flags and allows leaving (null channel)", () => {
+    expect(voiceStateSchema.parse({ channelId: null })).toEqual({ channelId: null, muted: false, deafened: false, sharing: false });
   });
 });

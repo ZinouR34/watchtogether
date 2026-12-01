@@ -1,5 +1,11 @@
 import { z } from "zod";
-import { PASSWORD_MAX_LENGTH, PASSWORD_MIN_LENGTH, USER_NAME_MAX_LENGTH } from "@/lib/constants";
+import {
+  PASSWORD_MAX_LENGTH,
+  PASSWORD_MIN_LENGTH,
+  USER_NAME_MAX_LENGTH,
+  USERNAME_MAX_LENGTH,
+  USERNAME_MIN_LENGTH,
+} from "@/lib/constants";
 import { AVATAR_KEYS } from "@/lib/avatar";
 
 /** Collapse whitespace and strip control / zero-width characters from display text. */
@@ -34,8 +40,22 @@ export const displayNameSchema = z
       .max(USER_NAME_MAX_LENGTH, `Name must be at most ${USER_NAME_MAX_LENGTH} characters.`),
   );
 
+/**
+ * Unique handle friends use to find each other: lower-case letters, digits,
+ * "_" and "." (no leading/trailing or double dots).
+ */
+export const usernameSchema = z
+  .string()
+  .trim()
+  .toLowerCase()
+  .min(USERNAME_MIN_LENGTH, `Username must be at least ${USERNAME_MIN_LENGTH} characters.`)
+  .max(USERNAME_MAX_LENGTH, `Username must be at most ${USERNAME_MAX_LENGTH} characters.`)
+  .regex(/^[a-z0-9_.]+$/, "Use only letters, numbers, “_” and “.”.")
+  .refine((v) => !v.startsWith(".") && !v.endsWith(".") && !v.includes(".."), "Dots can't start, end or repeat.");
+
 export const registerSchema = z.object({
   name: displayNameSchema,
+  username: usernameSchema,
   email: emailSchema,
   password: passwordSchema,
 });

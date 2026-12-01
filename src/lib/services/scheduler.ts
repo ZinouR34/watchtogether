@@ -1,4 +1,4 @@
-import { cleanupRooms } from "./cleanup";
+import { runCleanup } from "./cleanup";
 
 const globalForScheduler = globalThis as unknown as { __wtCleanupTimer?: NodeJS.Timeout };
 
@@ -7,8 +7,8 @@ export function startCleanupScheduler(intervalMs: number) {
   if (globalForScheduler.__wtCleanupTimer) return;
   const run = async () => {
     try {
-      const result = await cleanupRooms();
-      if (result.expired || result.purged) console.info("[cleanup]", result);
+      const result = await runCleanup();
+      if (result.staleInvites) console.info("[cleanup]", result);
     } catch (error) {
       console.error("[cleanup] failed", error);
     }

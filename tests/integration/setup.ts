@@ -14,13 +14,15 @@ process.env.AUTH_SECRET ||= "test-auth-secret-test-auth-secret-0123456789";
 
 const { db, disconnectDb } = await import("@/lib/db/client");
 const { setMediaGatewayForTesting } = await import("@/lib/livekit/gateway");
+const { hub } = await import("@/lib/realtime/hub");
 
 setMediaGatewayForTesting(media);
 
 beforeEach(async () => {
   media.reset();
+  hub.reset();
   await db.$executeRawUnsafe(
-    'TRUNCATE TABLE "RoomMessage", "RoomParticipant", "Room", "User", "RateLimitBucket" RESTART IDENTITY CASCADE',
+    'TRUNCATE TABLE "ChannelMessage", "Channel", "GroupInvite", "GroupMember", "Group", "Friendship", "User", "RateLimitBucket" RESTART IDENTITY CASCADE',
   );
 });
 

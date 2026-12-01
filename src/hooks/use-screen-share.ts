@@ -6,7 +6,6 @@ import { toast } from "sonner";
 import { useDesktopBridge } from "@/lib/desktop/bridge";
 import { useT } from "@/lib/i18n/client";
 import { captureScreen, checkScreenCaptureSupport, type CapturedScreen } from "@/lib/streaming/capture";
-import { detectHardwareH264 } from "@/lib/streaming/hardware";
 import { classifyMediaError, screenShareErrorMessage } from "@/lib/streaming/media-errors";
 import {
   DEFAULT_CODEC,
@@ -62,8 +61,6 @@ export function useScreenShare(room: Room) {
   /** What the host actually captured ("browser" | "window" | "monitor"); the desktop Theater reports "browser". */
   const [capturedSurface, setCapturedSurface] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-  /** GPU H.264 encoder available? Decides what the "auto" codec picks above 30 fps. */
-  const [hardwareH264, setHardwareH264] = useState(false);
   const activeRef = useRef<Active | null>(null);
   const busyRef = useRef(false);
   const statusRef = useRef<ShareStatus>("idle");
@@ -71,14 +68,6 @@ export function useScreenShare(room: Room) {
   const setStatus = useCallback((next: ShareStatus) => {
     statusRef.current = next;
     setStatusState(next);
-  }, []);
-
-  useEffect(() => {
-    let alive = true;
-    void detectHardwareH264().then((supported) => alive && setHardwareH264(supported));
-    return () => {
-      alive = false;
-    };
   }, []);
 
   const releaseCapture = useCallback((active: Active) => {
@@ -148,7 +137,7 @@ export function useScreenShare(room: Room) {
 
       try {
         const preset = resolvePreset(quality, fps);
-        await room.localParticipant.publishTrack(active.video, screenVideoPublishOptions(preset, resolveCodec(codec, fps, hardwareH264)));
+        await room.localParticipant.publishTrack(active.video, screenVideoPublishOptions(preset, resolveCodec(codec)));
         if (active.audio) await room.localParticipant.publishTrack(active.audio, screenAudioPublishOptions);
         setHasAudio(!!active.audio);
         setCapturedSurface(captured.surface ?? null);
@@ -175,7 +164,7 @@ export function useScreenShare(room: Room) {
         busyRef.current = false;
       }
     },
-    [codec, desktop, fps, hardwareH264, quality, room, setStatus, shareAudio, stop, switchSource, t],
+    [codec, desktop, fps, quality, room, setStatus, shareAudio, stop, switchSource, t],
   );
 
   const start = useCallback(
@@ -240,7 +229,7 @@ export function useScreenShare(room: Room) {
         await room.localParticipant.unpublishTrack(active.video, false);
         const next = new LocalVideoTrack(active.capture.video, undefined, true);
         active.video = next;
-        await room.localParticipant.publishTrack(next, screenVideoPublishOptions(preset, resolveCodec(nextCodec, nextFps, hardwareH264)));
+        await room.localParticipant.publishTrack(next, screenVideoPublishOptions(preset, resolveCodec(nextCodec)));
         if (wasPaused) await next.mute();
       } catch (err) {
         console.error("[screen-share] quality switch failed", err);
@@ -251,7 +240,7 @@ export function useScreenShare(room: Room) {
         setSwitching(false);
       }
     },
-    [hardwareH264, room, stop, t],
+    [room, stop, t],
   );
 
   const setQuality = useCallback(
@@ -309,10 +298,8 @@ export function useScreenShare(room: Room) {
     quality,
     fps,
     codec,
-    /** The codec actually used for `codec` at the current frame rate. */
-    effectiveCodec: resolveCodec(codec, fps, hardwareH264),
-    /** Whether H.264 is encoded on the GPU here (decides what "auto" picks). */
-    hardwareH264,
+    /** The codec actually used for `codec`. */
+    effectiveCodec: resolveCodec(codec),
     surface,
     capturedSurface,
     shareAudio,

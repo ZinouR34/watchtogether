@@ -1,5 +1,5 @@
 /**
- * Starts the in-process room cleanup scheduler on Node.js servers.
+ * Starts the in-process housekeeping scheduler on Node.js servers.
  * Set ROOM_CLEANUP_INTERVAL_MS=0 to disable it (e.g. when using an external cron
  * that calls POST /api/cron/cleanup instead).
  */

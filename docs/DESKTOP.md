@@ -11,12 +11,9 @@ WatchTogether server — that adds what a browser tab cannot do well:
 - **Native share picker** — every screen and window with live thumbnails, instead
   of the browser's dialog, and **system audio** for screens/windows on Windows
   (the app's own audio is excluded, so viewers don't hear their voices echoed).
-- **Hardware H.264 encoding** — enables the GPU encoder (Intel Quick Sync, NVIDIA
-  NVENC, AMD VCN) that Chromium leaves off for WebRTC, so 1080p at 60+ fps does not
-  saturate the CPU.
 - **Full speed in the background** — no throttling when the app is covered or
-  minimised (the host is usually looking at the Theater, not the room).
-- Remembered servers, invite-link pasting, no "click to enable audio" step for viewers.
+  minimised (the sharer is usually looking at the Theater, not the app).
+- Remembered server, no "click to enable audio" step, voice that stays connected while you browse.
 
 ## Why this stack
 
@@ -64,7 +61,7 @@ frame + audio). Selections expire after 30 s and are tied to the requesting page
 
 ```bash
 npm run desktop:install   # once (Electron, TypeScript, electron-builder)
-npm run desktop           # connect screen: paste a server address or invite link
+npm run desktop           # connect screen: paste your server address (remembered)
 npm run desktop:dev       # straight to http://localhost:3000
 ```
 
@@ -89,34 +86,36 @@ signed runtime and are not affected.
 ## Measured performance
 
 Measured on the development laptop — Core i5-10500H, Intel UHD 630 + GTX 1650
-(hybrid), 1920×1080 @ **120 Hz** — host = desktop app, through the local LiveKit SFU,
-to a Chromium viewer. The Next.js server, the SFU and the viewer ran **on the same
-laptop**, so real parties (viewers elsewhere) should do at least this well.
-Numbers are what the viewer decoded (WebRTC stats).
+(hybrid), 1920×1080 @ **120 Hz** — sharer = desktop app in a voice channel (microphone
+on, as always), through the local LiveKit SFU, to a second member in Chromium. The
+Next.js server, the SFU and the viewer ran **on the same laptop**, so real use (viewers
+on their own PCs) should do at least this well. Numbers are what the viewer decoded.
 
 | Source | Settings | Result at the viewer |
 |---|---|---|
-| Theater · website (120 Hz animation) | 720p · 120 fps · H.264 (Quick Sync) | **62–66 fps**, 4.4 Mbps, no limit reported |
-| Theater · website | 1080p · 120 fps · H.264 (Quick Sync) | **38–42 fps**, 5.5–6.4 Mbps, no limit reported |
-| Theater · movie file (60 fps WebM) | 1080p · 120 fps · H.264 (Quick Sync) | 35–39 fps, movie sound received |
-| Entire screen | 1080p · 120 fps · H.264 (Quick Sync) | 14–21 fps |
-| *Before:* Theater, H.264 simulcast | 1080p · 120 fps (OpenH264 software ×2) | 15–20 fps |
+| Theater · website (120 Hz animation) | 720p · 120 fps · Auto (VP8) | **62–69 fps**, ~3 Mbps |
+| Theater · website | 1080p · 60 fps · Auto (VP8) | **28–30 fps**, ~2.2 Mbps (CPU-bound encoder) |
+| Theater · website | 1080p · 60 fps · H.264 (Quick Sync, single layer) | **2–4 fps**, ~0.5 Mbps — see below |
+| Entire screen | 1080p · 120 fps | 14–21 fps (capture-bound) |
 
 What limits each path (all measured):
 
-- **Hardware encoding** — Chromium only uses the GPU H.264 encoder for WebRTC with the
-  `PlatformH264CbpEncoding` feature (the app enables it) and only for a **single
-  layer**: simulcast always falls back to OpenH264 (~43 ms per 1080p frame). So above
-  30 fps H.264 is published as one layer, and "Auto" chooses H.264 only when
-  `mediaCapabilities` reports a power-efficient encoder; otherwise VP8 (software VP8
-  at 720p was CPU-limited to ~37 fps here).
+- **VP8 (default)** — published with a 30 fps lower simulcast layer, so WebRTC's
+  bandwidth estimate ramps to several Mbps within seconds even though the share starts
+  after the microphone. libvpx needs ~14 ms per 720p frame and ~35 ms per 1080p frame on
+  this CPU: 720p reaches 60+ fps, 1080p about 30. A faster CPU raises both.
+- **Hardware H.264 — not used.** Chromium uses the GPU H.264 encoder for WebRTC only with
+  the `PlatformH264CbpEncoding` feature and only for a single layer. In a voice channel
+  (microphone first, screen later) its bandwidth estimate stayed at ~0.7 Mbps and the
+  encoder dropped most 1080p frames (~3 fps); with `maintain-framerate` the stream stalled
+  and the page crashed. In an audio-free room it reached ~40 fps at 1080p, but voice
+  channels always carry audio, so the feature is off and "Auto" means VP8.
 - **Degradation** — at 60/120 fps the stream keeps its resolution and lets fps float.
   With `maintain-framerate` a 120 fps stream fell to **320×180** while bandwidth
   estimation ramped up and stayed there for over a minute; `balanced` gave 180p at
   10 fps.
-- **Theater capture** — Chromium's compositor capture alone delivers ~98 fps at
-  1080p on this laptop; while also encoding on the same iGPU it settles at ~40 fps
-  (1080p) / ~65 fps (720p). A desktop GPU or a dedicated encoder chip does better.
+- **Theater capture** — Chromium's compositor capture alone delivers ~98 fps at 1080p on
+  this laptop, so the Theater is never the bottleneck.
 - **Entire screen / window** — Chromium's desktop capturer may spend at most **50 % of
   one CPU core**; each 1080p grab costs 10–17 ms here (hybrid-GPU laptops copy frames
   between GPUs), which caps it near 30 fps whatever is requested. Getting past this
@@ -142,5 +141,6 @@ What limits each path (all measured):
 - Code signing + auto-update (electron-updater with a release feed).
 - Native capture module for full-screen capture above 60 fps (Windows Graphics
   Capture + NVENC/Quick Sync, published through the LiveKit Rust SDK).
-- `watchtogether://` invite links that open the app directly.
+- `watchtogether://` links that open a group or channel in the app directly.
+- Desktop notifications for messages and invites while the app is in the background.
 - macOS: system picker (`useSystemPicker`) and ScreenCaptureKit audio.

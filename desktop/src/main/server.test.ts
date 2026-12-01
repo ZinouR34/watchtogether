@@ -14,26 +14,23 @@ function error(input: string) {
   return result.error;
 }
 
-test("bare host names default to https and open the dashboard", () => {
+test("bare host names default to https and open the app", () => {
   assert.deepEqual(target("party.trycloudflare.com"), {
     origin: "https://party.trycloudflare.com",
-    url: "https://party.trycloudflare.com/dashboard",
+    url: "https://party.trycloudflare.com/app",
   });
-  assert.equal(target("  https://watch.example.com/  ").url, "https://watch.example.com/dashboard");
+  assert.equal(target("  https://watch.example.com/  ").url, "https://watch.example.com/app");
 });
 
-test("invite and room links keep their path", () => {
-  assert.equal(
-    target("https://party.trycloudflare.com/join/AbC123?x=1#frag").url,
-    "https://party.trycloudflare.com/join/AbC123?x=1",
-  );
-  assert.equal(target("https://watch.example.com/room/r1").url, "https://watch.example.com/room/r1");
-  assert.equal(target("https://watch.example.com/pricing").url, "https://watch.example.com/dashboard");
+test("links into the app keep their path", () => {
+  assert.equal(target("https://party.trycloudflare.com/app/g1/c1?x=1#frag").url, "https://party.trycloudflare.com/app/g1/c1?x=1");
+  assert.equal(target("https://watch.example.com/app").url, "https://watch.example.com/app");
+  assert.equal(target("https://watch.example.com/pricing").url, "https://watch.example.com/app");
 });
 
 test("localhost may use plain http", () => {
-  assert.deepEqual(target("localhost:3000"), { origin: "http://localhost:3000", url: "http://localhost:3000/dashboard" });
-  assert.equal(target("http://127.0.0.1:3300/join/x").origin, "http://127.0.0.1:3300");
+  assert.deepEqual(target("localhost:3000"), { origin: "http://localhost:3000", url: "http://localhost:3000/app" });
+  assert.equal(target("http://127.0.0.1:3300/app").origin, "http://127.0.0.1:3300");
 });
 
 test("rejects insecure remote, odd schemes, credentials and junk", () => {

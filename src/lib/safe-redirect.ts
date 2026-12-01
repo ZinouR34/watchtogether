@@ -1,9 +1,9 @@
 /**
- * Only allow same-site relative redirect targets ("/dashboard", "/join/abc?x=1").
+ * Only allow same-site relative redirect targets ("/app", "/app/<group>/<channel>").
  * Rejects absolute URLs, protocol-relative ("//evil.com") and backslash tricks,
  * preventing open redirects through ?callbackUrl=.
  */
-export function safeCallbackUrl(value: string | string[] | null | undefined, fallback = "/dashboard"): string {
+export function safeCallbackUrl(value: string | string[] | null | undefined, fallback = "/app"): string {
   const raw = Array.isArray(value) ? value[0] : value;
   if (!raw || typeof raw !== "string") return fallback;
   if (!raw.startsWith("/") || raw.startsWith("//") || raw.includes("\\")) return fallback;

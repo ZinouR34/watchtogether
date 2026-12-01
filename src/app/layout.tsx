@@ -28,11 +28,11 @@ const mono = Geist_Mono({
 
 export const metadata: Metadata = {
   title: {
-    default: "WatchTogether — private watch parties",
+    default: "WatchTogether",
     template: "%s · WatchTogether",
   },
   description:
-    "Create a private room, share your screen with audio and watch together with up to 10 friends, with voice and text chat.",
+    "Hang out with friends in groups with text and voice channels, and share your screen in voice — smooth up to 120 fps.",
 };
 
 export const viewport: Viewport = {
@@ -51,7 +51,8 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
       <body className="flex min-h-full flex-col">
         <I18nProvider dictionary={dictionary}>
           <TooltipProvider delayDuration={300}>{children}</TooltipProvider>
-          <Toaster position="top-center" />
+          {/* Below the 48px header bar on the right: never covers header tabs or the message box. */}
+          <Toaster position="top-right" offset={{ top: 60, right: 16 }} mobileOffset={{ top: 60 }} />
         </I18nProvider>
       </body>
     </html>
