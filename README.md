@@ -36,6 +36,25 @@ npm run dev                 # http://localhost:3000
 Open http://localhost:3000, create an account, create a room, and open the invite
 link in another browser profile (or another computer — see below).
 
+### Watch with friends over the internet (from your computer)
+
+`npm run share` puts your local app online for a watch party without renting a server:
+
+1. Create a free project at [cloud.livekit.io](https://cloud.livekit.io) (LiveKit Cloud relays
+   the video/audio to your friends; check its free-plan limits). In **Settings → Keys** create
+   a key.
+2. Fill in `.env.share` (copy `.env.share.example`): project URL (`wss://….livekit.cloud`),
+   API key and API secret. The file is git-ignored.
+3. Install Cloudflare's tunnel tool once: `winget install --id Cloudflare.cloudflared`
+   (free, no account needed for quick tunnels).
+4. With Postgres running (`npm run infra:up`), run `npm run share`. It builds the app,
+   opens a public `https://….trycloudflare.com` address and prints it.
+5. Open that address yourself (not `localhost`), sign in, create a room and send the
+   invite link to your friends.
+
+Your computer must stay on with `npm run share` running for the whole party. The public
+address changes every time you start it, so send a fresh invite link each time.
+
 ### Testing with other devices on your network
 
 `LIVEKIT_NODE_IP` in `.env` defaults to `127.0.0.1`, which only works on the same
