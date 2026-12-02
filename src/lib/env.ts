@@ -13,12 +13,14 @@ const serverEnvSchema = z.object({
     .min(1, "DATABASE_URL is required")
     .refine((v) => /^postgres(ql)?:\/\//.test(v), "DATABASE_URL must be a PostgreSQL URL"),
   AUTH_SECRET: z.string().min(32, "AUTH_SECRET must be at least 32 characters"),
-  LIVEKIT_API_KEY: z.string().min(3, "LIVEKIT_API_KEY is required"),
-  LIVEKIT_API_SECRET: z.string().min(32, "LIVEKIT_API_SECRET must be at least 32 characters"),
-  LIVEKIT_URL: z.url({ message: "LIVEKIT_URL must be an http(s) URL reachable from the server" }),
-  NEXT_PUBLIC_LIVEKIT_URL: z
+  /** Shared with the media server (media-server/): join tokens, webhooks, control API. */
+  MEDIA_SECRET: z.string().min(32, "MEDIA_SECRET must be at least 32 characters"),
+  /** The media server's private control API, as reached from this server. */
+  MEDIA_API_URL: z.url({ message: "MEDIA_API_URL must be an http(s) URL reachable from the server" }),
+  /** Signalling URL browsers connect to. */
+  NEXT_PUBLIC_MEDIA_URL: z
     .string()
-    .regex(/^wss?:\/\//, "NEXT_PUBLIC_LIVEKIT_URL must start with ws:// or wss://"),
+    .regex(/^wss?:\/\//, "NEXT_PUBLIC_MEDIA_URL must start with ws:// or wss://"),
   CRON_SECRET: z.string().min(16).optional(),
   ROOM_CLEANUP_INTERVAL_MS: z.coerce.number().int().min(0).default(300_000),
   TRUST_PROXY: z

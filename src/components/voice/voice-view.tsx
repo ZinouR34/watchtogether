@@ -2,16 +2,6 @@
 
 import { useRef, useState, type RefObject } from "react";
 import {
-  useAudioPlayback,
-  useIsMuted,
-  useIsSpeaking,
-  useParticipants,
-  useTracks,
-  VideoTrack,
-  type TrackReference,
-} from "@livekit/components-react";
-import { Track, type Participant } from "livekit-client";
-import {
   Headphones,
   HeadphoneOff,
   Loader2,
@@ -33,11 +23,14 @@ import { QualityPopover } from "@/components/streaming/quality-popover";
 import { UserAvatar } from "@/components/user-avatar";
 import { useFrozenCapture } from "@/hooks/use-frozen-capture";
 import { useFullscreen } from "@/hooks/use-fullscreen";
+import { useRoomSnapshot } from "@/hooks/use-media-room";
 import { formatStats, useVideoStats } from "@/hooks/use-video-stats";
 import { format, useT } from "@/lib/i18n/client";
+import type { RoomParticipant, RoomTrack } from "@/lib/media/client/room";
 import { cn } from "@/lib/utils";
 import type { ChannelDto, GroupSummaryDto } from "@/types/api";
 import { ControlButton } from "./control-button";
+import { MediaVideo } from "./media-elements";
 import { useVoice } from "./voice-context";
 
 export function VoiceChannelView({ group, channel }: { group: GroupSummaryDto; channel: ChannelDto }) {
@@ -98,15 +91,6 @@ function VoiceLobby({ channel }: { channel: ChannelDto }) {
   );
 }
 
-function metadataAvatar(participant: Participant): string | null {
-  try {
-    const value = JSON.parse(participant.metadata ?? "{}") as { avatar?: unknown };
-    return typeof value.avatar === "string" ? value.avatar : null;
-  } catch {
-    return null;
-  }
-}
-
 /**
  * Everyone in the channel as tiles; screen shares get the big spot (click any
  * tile to focus it). Like sitting in the same room in front of one screen.
@@ -114,32 +98,31 @@ function metadataAvatar(participant: Participant): string | null {
 function VoiceStage() {
   const t = useT();
   const voice = useVoice();
-  const participants = useParticipants();
-  const shares = useTracks([{ source: Track.Source.ScreenShare, withPlaceholder: false }], { onlySubscribed: false }).filter(
-    (ref): ref is TrackReference => !!ref.publication,
-  );
-  const { canPlayAudio, startAudio } = useAudioPlayback(voice.room);
+  const { participants, tracks, speaking } = useRoomSnapshot(voice.room);
+  const shares = tracks.filter((track) => track.source === "screen");
   const [focus, setFocus] = useState<string | null>(null);
 
-  const focused = shares.find((s) => s.participant.identity === focus) ?? shares[0];
+  const focused = shares.find((s) => s.identity === focus) ?? shares[0];
   const others = shares.filter((s) => s !== focused);
+  const person = (identity: string) => participants.find((p) => p.identity === identity);
+  const micMuted = (identity: string) => !tracks.some((t) => t.identity === identity && t.source === "mic" && !t.paused);
 
   return (
     <div className="relative flex min-h-0 flex-1 flex-col gap-3 p-4" data-testid="voice-stage">
       {focused ? (
         <>
           <div className="min-h-0 flex-1">
-            <ShareTile trackRef={focused} large />
+            <ShareTile track={focused} owner={person(focused.identity)} large />
           </div>
           <div className="flex h-28 shrink-0 gap-3 overflow-x-auto">
-            {others.map((ref) => (
-              <button key={ref.participant.identity} type="button" className="aspect-video h-full shrink-0" onClick={() => setFocus(ref.participant.identity)} aria-label={t.voice.focus}>
-                <ShareTile trackRef={ref} />
+            {others.map((share) => (
+              <button key={share.id} type="button" className="aspect-video h-full shrink-0" onClick={() => setFocus(share.identity)} aria-label={t.voice.focus}>
+                <ShareTile track={share} owner={person(share.identity)} />
               </button>
             ))}
             {participants.map((p) => (
               <div key={p.identity} className="aspect-video h-full shrink-0">
-                <PersonTile participant={p} compact />
+                <PersonTile participant={p} speaking={speaking.has(p.identity)} muted={micMuted(p.identity)} compact />
               </div>
             ))}
           </div>
@@ -156,14 +139,14 @@ function VoiceStage() {
         >
           {participants.map((p) => (
             <div key={p.identity} className="aspect-video min-h-0">
-              <PersonTile participant={p} />
+              <PersonTile participant={p} speaking={speaking.has(p.identity)} muted={micMuted(p.identity)} />
             </div>
           ))}
         </div>
       )}
-      {!canPlayAudio && (
+      {voice.audio.blocked && (
         <div className="absolute inset-x-0 bottom-6 flex justify-center">
-          <Button variant="brand" size="xl" onClick={() => void startAudio()}>
+          <Button variant="brand" size="xl" onClick={voice.audio.startAudio}>
             <Volume2 data-icon="inline-start" />
             {t.voice.enableAudio}
           </Button>
@@ -173,10 +156,18 @@ function VoiceStage() {
   );
 }
 
-function PersonTile({ participant, compact }: { participant: Participant; compact?: boolean }) {
+function PersonTile({
+  participant,
+  speaking,
+  muted,
+  compact,
+}: {
+  participant: RoomParticipant;
+  speaking: boolean;
+  muted: boolean;
+  compact?: boolean;
+}) {
   const t = useT();
-  const speaking = useIsSpeaking(participant);
-  const muted = useIsMuted({ participant, source: Track.Source.Microphone });
   const name = participant.name || participant.identity;
   return (
     <div
@@ -188,7 +179,7 @@ function PersonTile({ participant, compact }: { participant: Participant; compac
       data-identity={participant.identity}
       data-speaking={speaking}
     >
-      <UserAvatar userId={participant.identity} name={name} avatar={metadataAvatar(participant)} size={compact ? "md" : "xl"} speaking={speaking} />
+      <UserAvatar userId={participant.identity} name={name} avatar={participant.avatar} size={compact ? "md" : "xl"} speaking={speaking} />
       <span className="absolute bottom-2 start-2 flex max-w-[80%] items-center gap-1.5 rounded-md bg-black/60 px-2 py-0.5 text-xs font-medium text-white">
         {muted && <MicOff className="size-3 text-tally" aria-label={t.voice.muted} />}
         <span className="truncate">{participant.isLocal ? `${name} (${t.common.you})` : name}</span>
@@ -197,21 +188,20 @@ function PersonTile({ participant, compact }: { participant: Participant; compac
   );
 }
 
-function ShareTile({ trackRef, large }: { trackRef: TrackReference; large?: boolean }) {
+function ShareTile({ track, owner, large }: { track: RoomTrack; owner: RoomParticipant | undefined; large?: boolean }) {
   const t = useT();
   const voice = useVoice();
   const tileRef = useRef<HTMLDivElement>(null);
   const videoRef = useRef<HTMLVideoElement>(null);
   const fullscreen = useFullscreen(tileRef);
-  const muted = useIsMuted(trackRef);
-  const stats = useVideoStats(large ? trackRef.publication?.track : undefined);
-  const mine = trackRef.participant.isLocal;
-  const name = trackRef.participant.name || trackRef.participant.identity;
+  const stats = useVideoStats(voice.room, large ? track : undefined);
+  const mine = track.isLocal;
+  const name = owner?.name || track.identity;
 
   return (
-    <div ref={tileRef} className="group/share relative h-full w-full overflow-hidden rounded-xl bg-black ring-1 ring-white/[0.06]" data-testid="share-tile" data-identity={trackRef.participant.identity}>
-      <VideoTrack trackRef={trackRef} ref={videoRef} muted playsInline className="absolute inset-0 h-full w-full object-contain" data-testid="screen-video" />
-      {muted && (
+    <div ref={tileRef} className="group/share relative h-full w-full overflow-hidden rounded-xl bg-black ring-1 ring-white/[0.06]" data-testid="share-tile" data-identity={track.identity}>
+      <MediaVideo room={voice.room} track={track} ref={videoRef} className="absolute inset-0 h-full w-full object-contain" data-testid="screen-video" />
+      {track.paused && (
         <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 bg-black/60">
           <Pause className="size-7 text-white/80" />
           <span className="text-sm text-white/80">{t.voice.paused}</span>

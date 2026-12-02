@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { LocalVideoTrack, RemoteVideoTrack, type Track } from "livekit-client";
+import type { MediaRoom, RoomTrack } from "@/lib/media/client/room";
 
 export type VideoStats = {
   width: number;
@@ -13,67 +13,84 @@ export type VideoStats = {
   limitation?: string;
 };
 
+type RtpStats = {
+  type: string;
+  kind?: string;
+  frameWidth?: number;
+  frameHeight?: number;
+  framesPerSecond?: number;
+  framesDecoded?: number;
+  bytesSent?: number;
+  bytesReceived?: number;
+  qualityLimitationReason?: string;
+};
+
+type Sample = { bytes: number; frames: number; at: number };
+
+/** Summarise one stats report; `last` is the previous sample (for rates). */
+export function readVideoStats(report: Iterable<RtpStats>, local: boolean, last: Sample | null, now: number): { stats: VideoStats; sample: Sample } | null {
+  const rtp = [...report].filter((s) => s.type === (local ? "outbound-rtp" : "inbound-rtp") && (s.kind ?? "video") === "video");
+  if (rtp.length === 0) return null;
+  // The sender has one entry per simulcast layer: describe the largest one sent, count all bytes.
+  const top = rtp.reduce((a, b) => ((b.frameWidth ?? 0) > (a.frameWidth ?? 0) ? b : a));
+  const bytes = rtp.reduce((sum, s) => sum + (local ? (s.bytesSent ?? 0) : (s.bytesReceived ?? 0)), 0);
+  const frames = top.framesDecoded ?? 0;
+  const seconds = last && now > last.at ? (now - last.at) / 1000 : 0;
+  const bitrate = seconds ? Math.max(0, ((bytes - last!.bytes) * 8) / seconds) : 0;
+  const fps = local ? (top.framesPerSecond ?? 0) : seconds ? Math.max(0, (frames - last!.frames) / seconds) : 0;
+  const reason = top.qualityLimitationReason;
+  return {
+    stats: {
+      width: top.frameWidth ?? 0,
+      height: top.frameHeight ?? 0,
+      fps: Math.round(fps),
+      bitrate: Math.round(bitrate),
+      ...(local && reason && reason !== "none" ? { limitation: reason } : {}),
+    },
+    sample: { bytes, frames, at: now },
+  };
+}
+
 /**
  * Polls WebRTC stats for the stream being sent (host) or received (viewer):
  * actual resolution, frame rate and bitrate. This is what the quality badge shows
  * — measured values, not the requested preset.
  */
-export function useVideoStats(track: Track | undefined, intervalMs = 2000): VideoStats | null {
-  const [state, setState] = useState<{ track: Track; stats: VideoStats } | null>(null);
+export function useVideoStats(room: MediaRoom, track: RoomTrack | undefined, intervalMs = 2000): VideoStats | null {
+  const [state, setState] = useState<{ id: string; stats: VideoStats } | null>(null);
+  const id = track?.id;
+  const local = !!track?.isLocal;
 
   useEffect(() => {
-    if (!track) return;
+    if (!id) return;
     let cancelled = false;
-    let last: { frames: number; at: number } | null = null;
+    let last: Sample | null = null;
 
     const poll = async () => {
       try {
-        if (track instanceof RemoteVideoTrack) {
-          const s = await track.getReceiverStats();
-          if (!s || cancelled) return;
-          const now = performance.now();
-          const fps = last && now > last.at ? ((s.framesDecoded - last.frames) * 1000) / (now - last.at) : 0;
-          last = { frames: s.framesDecoded, at: now };
-          setState({
-            track,
-            stats: {
-              width: s.frameWidth ?? 0,
-              height: s.frameHeight ?? 0,
-              fps: Math.max(0, Math.round(fps)),
-              bitrate: track.currentBitrate,
-            },
-          });
-        } else if (track instanceof LocalVideoTrack) {
-          const layers = await track.getSenderStats();
-          if (cancelled || layers.length === 0) return;
-          const top = layers.reduce((a, b) => ((b.frameWidth ?? 0) > (a.frameWidth ?? 0) ? b : a));
-          const reason = top.qualityLimitationReason;
-          setState({
-            track,
-            stats: {
-              width: top.frameWidth ?? 0,
-              height: top.frameHeight ?? 0,
-              fps: Math.round(top.framesPerSecond ?? 0),
-              bitrate: track.currentBitrate,
-              limitation: reason && reason !== "none" ? reason : undefined,
-            },
-          });
-        }
+        const report = await room.getStats(id);
+        if (!report || cancelled) return;
+        const result = readVideoStats(report.values() as Iterable<RtpStats>, local, last, performance.now());
+        if (!result) return;
+        // The first sample has no rates yet; show it only once it does.
+        if (last) setState({ id, stats: result.stats });
+        last = result.sample;
       } catch {
         // stats are best-effort
       }
     };
 
+    void poll();
     const first = setTimeout(poll, 500);
-    const id = setInterval(poll, intervalMs);
+    const timer = setInterval(poll, intervalMs);
     return () => {
       cancelled = true;
       clearTimeout(first);
-      clearInterval(id);
+      clearInterval(timer);
     };
-  }, [track, intervalMs]);
+  }, [room, id, local, intervalMs]);
 
-  return state && state.track === track ? state.stats : null;
+  return state && state.id === id ? state.stats : null;
 }
 
 export function formatStats(stats: VideoStats): string {

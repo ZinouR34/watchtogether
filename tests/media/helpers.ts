@@ -39,7 +39,7 @@ export async function statNumber(stats: Locator, attr: "data-width" | "data-heig
 
 /**
  * Measures the loudest RMS level over ~2s across all <audio> elements the page is
- * playing (remote LiveKit tracks). Proves audio actually flows end-to-end.
+ * playing (remote tracks from the media server). Proves audio actually flows end-to-end.
  */
 export async function measureRemoteAudio(page: Page): Promise<{ elements: number; level: number }> {
   return page.evaluate(async () => {

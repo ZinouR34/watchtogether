@@ -21,8 +21,7 @@ if (existsSync(envPath) && !force) {
 const secrets = {
   POSTGRES_PASSWORD: randomBytes(24).toString("hex"),
   AUTH_SECRET: randomBytes(32).toString("base64"),
-  LIVEKIT_API_KEY: `API${randomBytes(6).toString("hex")}`,
-  LIVEKIT_API_SECRET: randomBytes(32).toString("base64url"),
+  MEDIA_SECRET: randomBytes(32).toString("base64url"),
   CRON_SECRET: randomBytes(32).toString("base64url"),
 };
 

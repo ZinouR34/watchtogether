@@ -17,11 +17,8 @@ export const MAX_GROUPS_PER_USER = 100;
 export const MAX_GROUP_MEMBERS = 100;
 export const MAX_CHANNELS_PER_GROUP = 50;
 export const MAX_FRIENDS = 500;
-/** People connected to one voice channel at once (LiveKit room capacity). */
+/** People connected to one voice channel at once (also MEDIA_ROOM_CAPACITY on the media server). */
 export const VOICE_CHANNEL_CAPACITY = 25;
-
-/** LiveKit room names are namespaced so the SFU can be shared with other apps. */
-export const LIVEKIT_ROOM_PREFIX = "wt_vc_";
 
 export const PASSWORD_MIN_LENGTH = 8;
 export const PASSWORD_MAX_LENGTH = 128;

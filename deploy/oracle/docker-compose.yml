@@ -5,9 +5,10 @@
 #   docker compose up -d --build
 #
 # Everything runs here: HTTPS (Caddy, automatic certificates), the app + API (Next.js),
-# PostgreSQL, LiveKit (voice + screen share) and hourly database backups.
-# Only Caddy (80/443 TCP) and LiveKit media (7881 TCP, 7882 UDP) are reachable from
-# the internet; Postgres, the app and LiveKit's API port stay on the internal network.
+# PostgreSQL, our media server (voice + screen share, media-server/) and hourly
+# database backups. Only Caddy (80/443 TCP) and the media ports (7881 TCP, 7882 UDP)
+# are reachable from the internet; Postgres, the app and the media server's control
+# API stay on the internal network.
 # See docs/ORACLE.md.
 name: watchtogether-prod
 
@@ -28,7 +29,7 @@ services:
       - "443:443"
     environment:
       APP_DOMAIN: ${APP_DOMAIN:?set APP_DOMAIN in .env}
-      LIVEKIT_DOMAIN: ${LIVEKIT_DOMAIN:?set LIVEKIT_DOMAIN in .env}
+      MEDIA_DOMAIN: ${MEDIA_DOMAIN:?set MEDIA_DOMAIN in .env}
       ACME_EMAIL: ${ACME_EMAIL:?set ACME_EMAIL in .env}
       CADDY_EXTRA_GLOBAL_OPTIONS: ${CADDY_EXTRA_GLOBAL_OPTIONS:-}
     volumes:
@@ -37,7 +38,7 @@ services:
       - caddy-config:/config
     depends_on:
       - app
-      - livekit
+      - media
 
   postgres:
     <<: *service
@@ -76,17 +77,16 @@ services:
       target: runner
       args:
         # Baked into the browser code at build time (public address, not a secret).
-        NEXT_PUBLIC_LIVEKIT_URL: wss://${LIVEKIT_DOMAIN}
+        NEXT_PUBLIC_MEDIA_URL: wss://${MEDIA_DOMAIN}
     environment:
       APP_URL: https://${APP_DOMAIN}
       AUTH_URL: https://${APP_DOMAIN}
       AUTH_TRUST_HOST: "true"
       AUTH_SECRET: ${AUTH_SECRET:?set AUTH_SECRET in .env}
       DATABASE_URL: postgresql://watchtogether:${POSTGRES_PASSWORD}@postgres:5432/watchtogether?schema=public
-      LIVEKIT_API_KEY: ${LIVEKIT_API_KEY:?set LIVEKIT_API_KEY in .env}
-      LIVEKIT_API_SECRET: ${LIVEKIT_API_SECRET:?set LIVEKIT_API_SECRET in .env}
-      LIVEKIT_URL: http://livekit:7880
-      NEXT_PUBLIC_LIVEKIT_URL: wss://${LIVEKIT_DOMAIN}
+      MEDIA_SECRET: ${MEDIA_SECRET:?set MEDIA_SECRET in .env}
+      MEDIA_API_URL: http://media:7879
+      NEXT_PUBLIC_MEDIA_URL: wss://${MEDIA_DOMAIN}
       CRON_SECRET: ${CRON_SECRET:?set CRON_SECRET in .env}
       ROOM_CLEANUP_INTERVAL_MS: "300000"
       # Caddy is the only way in and sets X-Real-IP itself (clients can't spoof it).
@@ -96,33 +96,25 @@ services:
         condition: service_completed_successfully
       postgres:
         condition: service_healthy
-      livekit:
+      media:
         condition: service_started
 
-  livekit:
+  # Our own SFU (media-server/): one room per voice channel, forwards everyone's voice
+  # and screen to the others. Signalling comes through Caddy (wss://MEDIA_DOMAIN/rtc);
+  # the media itself flows straight to 7882/UDP (or 7881/TCP where UDP is blocked).
+  media:
     <<: *service
-    image: livekit/livekit-server:v1.13.11
+    image: watchtogether-media:current
+    build:
+      context: ../..
+      dockerfile: media-server/Dockerfile
     environment:
-      # Empty = discover the public IP automatically (STUN); set it only for local tests.
-      NODE_IP: ${LIVEKIT_NODE_IP:-}
-      LIVEKIT_CONFIG: |
-        port: 7880
-        log_level: info
-        rtc:
-          tcp_port: 7881
-          udp_port: 7882
-          use_external_ip: ${LIVEKIT_USE_EXTERNAL_IP:-true}
-        keys:
-          ${LIVEKIT_API_KEY}: ${LIVEKIT_API_SECRET}
-        room:
-          # Voice channels hold up to 25 people (VOICE_CHANNEL_CAPACITY in the app).
-          max_participants: 25
-          empty_timeout: 300
-          departure_timeout: 20
-        webhook:
-          api_key: ${LIVEKIT_API_KEY}
-          urls:
-            - http://app:3000/api/livekit/webhook
+      MEDIA_SECRET: ${MEDIA_SECRET:?set MEDIA_SECRET in .env}
+      # Empty = ask a STUN server for the public IP at start-up; set it only for local tests.
+      MEDIA_ANNOUNCED_ADDRESS: ${MEDIA_ANNOUNCED_ADDRESS:-}
+      MEDIA_WEBHOOK_URL: http://app:3000/api/media/webhook
+      # Voice channels hold up to 25 people (VOICE_CHANNEL_CAPACITY in the app).
+      MEDIA_ROOM_CAPACITY: "25"
     ports:
       - "7881:7881/tcp"
       - "7882:7882/udp"

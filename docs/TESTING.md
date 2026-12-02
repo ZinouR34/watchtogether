@@ -3,11 +3,12 @@
 ## How to run
 
 ```bash
-npm run infra:up          # Postgres + LiveKit must be running
+npm run infra:up          # Postgres + the media server must be running
+npm run media:test        # media server unit tests (no services needed)
 npm run test:unit         # no services needed
 npm run test:integration  # uses database <name>_test (created + migrated automatically)
 npm run test:e2e          # builds the app, serves it on :3100 with database <name>_e2e
-npm run test:media        # real WebRTC through the LiveKit SFU (same server as e2e)
+npm run test:media        # real WebRTC through our media server (same app server as e2e)
 npx playwright show-report  # HTML report with traces/screenshots of failures
 ```
 
@@ -24,7 +25,9 @@ simulcast, the SFU, subscription, decoding, playback — is real.
 |---|---|
 | `validation.test.ts` | Register/login/profile/password schemas, email normalisation, password rules, display-name sanitising (control & bidi chars), room create/update schemas (capacity 1–10, lifetimes, names), id format, invite code/link extraction, chat sanitising & length limits |
 | `permissions.test.ts` | Authorization rules: expiry, access (host/member/stranger/removed, private → 404), joining (invite required, link rooms, bans, closed/expired), host-only management, chat switch, screen-publish (host only), mic permission matrix, capacity |
-| `tokens.test.ts` | Token grants (host: screen/screen-audio/mic; viewer: mic only or nothing; never data/metadata/admin), JWT signature/claims/TTL verified with LiveKit's `TokenVerifier`, wrong secret rejected, room naming, metadata parsing |
+| `tokens.test.ts` | Voice join tokens: publish sources (mic, screen, screen sound — nothing else), claims/TTL, wrong secret / expired / altered rejected; media webhook signatures |
+| `media-client.test.ts` | Simulcast layer choice by on-screen size (letterboxing, high-DPI), sender/receiver video stats, signalling URL |
+| `media-server/test/*` | (Node's test runner) token + webhook + API-key crypto, `alg: none` refused, STUN client against a local fake STUN server, request validation, "layers wanted", config |
 | `streaming-presets.test.ts` | 480p/720p/1080p@30 presets, simulcast layers strictly lower, upload estimates, capture constraints capped (never upscale) |
 | `security-helpers.test.ts` | Open-redirect guard, media error classification, CSRF origin check, error responses (no internals leaked, `Retry-After`) |
 
@@ -56,7 +59,7 @@ calls and simulates who is connected (real-SFU behaviour is covered by the media
 | media permissions | entering a room triggers no mic/screen permission request |
 | profile & settings | display name update reflected on profile |
 
-### Media — Playwright + real LiveKit SFU (`tests/media`)
+### Media — Playwright + our real media server (`tests/media`)
 
 | Test | Verifies with real media |
 |---|---|
@@ -64,6 +67,28 @@ calls and simulates who is connected (real-SFU behaviour is covered by the media
 | 10 viewers + 11th rejected | host + **10 concurrent viewers** in separate browser contexts, each decoding frames; host sees 11 participants; 11th viewer gets `409 ROOM_FULL` |
 | reconnection + duplicate tab | 8 s network outage → stream resumes, still exactly one `<video>` and the same number of audio elements (no duplicate subscriptions); opening a second tab replaces the first connection and shows "joined from another tab" with Rejoin |
 | host leave/return + close | host tab closes → viewers see "host not in the room", video removed; host returns and re-shares → viewers resume automatically; host closes the room → stream terminated for everyone |
+
+## Results — own media server (2026-12-02, Windows 11, media server in Docker)
+
+LiveKit was replaced by our own media server ([MEDIA.md](MEDIA.md)); this run is on the
+current groups/channels app (the 2026-12-01 report below is the earlier rooms version).
+
+| Suite | Result |
+|---|---|
+| TypeScript (app + media server) | ✅ 0 errors |
+| ESLint | ✅ 0 errors, 0 warnings |
+| Unit (Vitest) | ✅ **76 / 76** |
+| Media server unit (Node test runner) | ✅ **21 / 21** (incl. room membership: duplicate login, capacity, kicks) |
+| Integration (Vitest + Postgres 17) | ✅ **25 / 25** (incl. the signed media webhook) |
+| Media (Playwright + real media server) | ✅ **2 / 2** |
+| Production stack rehearsal (`deploy/oracle` on Docker Desktop, Caddy + HTTPS, `E2E_BASE_URL`) | ✅ **9 / 9** (e2e + media; one rerun after clearing the sign-up rate limit) |
+
+| Scenario (fake devices, one PC) | Measured |
+|---|---|
+| Screen share received in a 2560×1440 window | **1920×1080 @ 20 fps** (the fake source's own rate), ~1 Mbps |
+| Sharer's upload while one viewer watches / nobody watches / viewer back | 1080p layer on → **0.00 Mbps, 0 fps** → back on (dynacast) |
+| Voice and screen sound at the other member | non-silent (AnalyserNode RMS > 0.005 / > 0.01) |
+| Control API without / with a wrong key | 401; not reachable on the public signalling port |
 
 ## Results (final run, 2026-12-01, Windows 11, 12 CPU / 8 GB Docker, LiveKit 1.13.11 in Docker)
 
@@ -103,8 +128,8 @@ up to the preset cap (5 Mbps at 1080p).
   shaping beyond the offline test). 1080p over the internet depends on the host's
   upload — see the 1080p preset's ~7 Mbps requirement.
 - Real system-audio capture from an OS (the synthetic source stands in for it).
-- The **speaking indicator** with real voices: it is driven by LiveKit's
-  active-speaker detection. With Chromium's synthetic tone it fired in one run
+- The **speaking indicator** with real voices: it is driven by the media server's audio-level
+  detection (earlier by LiveKit's active-speaker detection). With Chromium's synthetic tone it fired in one run
   and not another (noise suppression largely removes a steady tone), so the
   suite asserts the received audio level instead and records the indicator as an
   annotation.

@@ -1,7 +1,7 @@
 # WatchTogether on one Oracle Cloud Always Free server ($0/month)
 
 Everything runs on a single Arm server from Oracle's Always Free tier: the app and
-API, PostgreSQL, sign-in, live updates, LiveKit (voice + screen share), HTTPS with
+API, PostgreSQL, sign-in, live updates, our media server (voice + screen share), HTTPS with
 automatic certificates, and hourly backups with an encrypted copy off the server.
 
 ```
@@ -11,7 +11,7 @@ automatic certificates, and hourly backups with an encrypted copy off the server
  ┌─────────────────────── Oracle Always Free VM (Ubuntu 24.04, Arm) ─────────────────────┐
  │ Caddy :80/:443 (Let's Encrypt, auto-renew) ──▶ app :3000 (Next.js: pages, API, login,  │
  │                                    │              live updates, presence)              │
- │                                    └─────────▶ LiveKit :7880 ◀── media ports ──────────│
+ │                                    └─────────▶ media :7880 ◀──── media ports ──────────│
  │ PostgreSQL (internal only) ◀── app, migrate, backup ──▶ ./backups ──▶ encrypted copy ──┼──▶ off-site
  └────────────────────────────────────────────────────────────────────────────────────────┘
 ```
@@ -24,7 +24,7 @@ Files: [`deploy/oracle/`](../deploy/oracle/) — `docker-compose.yml`, `Caddyfil
 
 - An Oracle Cloud account (a card is needed for verification; Always Free resources are not charged).
 - A domain name for two addresses, e.g. `watch.example.com` (app) and `live.example.com`
-  (LiveKit). A domain you own (~$10–15/year) is best: the app address is built into the
+  (voice + screen share signalling). A domain you own (~$10–15/year) is best: the app address is built into the
   desktop app, and owning it lets you move servers without breaking installed apps.
   Free alternative: two DuckDNS subdomains.
 - Your PC with PowerShell (for SSH).
@@ -68,7 +68,7 @@ Networking → Virtual cloud networks → your VCN → Security Lists → Defaul
 | Protocol | Port | For |
 |---|---|---|
 | TCP | 80 | HTTPS certificates + redirect to HTTPS |
-| TCP | 443 | the app and LiveKit signalling |
+| TCP | 443 | the app and media signalling |
 | TCP | 7881 | voice/video when UDP is blocked |
 | UDP | 7882 | voice/video |
 
@@ -114,10 +114,10 @@ scripts/init-env.sh watch.example.com live.example.com you@example.com
 cat .env        # copy the whole file into your password manager NOW
 docker compose up -d --build      # first build: a few minutes
 curl https://watch.example.com/api/health
-# → {"status":"ok","checks":{"database":"ok","livekit":"ok"}}
+# → {"status":"ok","checks":{"database":"ok","media":"ok"}}
 ```
 
-`init-env.sh` generates every secret (database password, sign-in secret, LiveKit keys,
+`init-env.sh` generates every secret (database password, sign-in secret, media secret,
 cron secret, backup passphrase). Without that `.env` you can't restore backups or
 rebuild — keep the copy safe.
 
@@ -185,7 +185,7 @@ opens straight to sign in; if the server is down it shows "Can't connect" and re
 | Update to the latest code | `scripts/deploy.sh` (backs up first, rebuilds, restarts, checks health) |
 | Undo the last update | `scripts/deploy.sh --rollback` |
 | See what's running | `docker compose ps` |
-| Logs | `docker compose logs --tail=100 app` (or `livekit`, `caddy`, `backup`) |
+| Logs | `docker compose logs --tail=100 app` (or `media`, `caddy`, `backup`) |
 | Backup now | `docker compose exec backup wt-backup now` |
 | Test a backup | `scripts/restore.sh --check backups/daily/<file>.dump` |
 | Restore | `scripts/restore.sh backups/daily/<file>.dump` |
@@ -251,15 +251,21 @@ was tested before the first deploy:
 
 ```bash
 # test env file outside the repo, created with scripts/init-env.sh, plus:
-#   APP_DOMAIN=app.127.0.0.1.sslip.io  LIVEKIT_DOMAIN=live.127.0.0.1.sslip.io
-#   CADDY_EXTRA_GLOBAL_OPTIONS=local_certs  LIVEKIT_NODE_IP=127.0.0.1  LIVEKIT_USE_EXTERNAL_IP=false
+#   APP_DOMAIN=app.127.0.0.1.sslip.io  MEDIA_DOMAIN=live.127.0.0.1.sslip.io
+#   CADDY_EXTRA_GLOBAL_OPTIONS=local_certs  MEDIA_ANNOUNCED_ADDRESS=127.0.0.1
 #   BACKUP_DIR=<a folder>  BACKUP_OFFSITE=offsite:/backups/offsite-test  RCLONE_CONFIG_OFFSITE_TYPE=local
-docker stop watchtogether-livekit-1        # the dev LiveKit uses the same media ports
+docker stop watchtogether-media-1          # the dev media server uses the same media ports
 docker compose -p watchtogether-localtest --env-file <test.env> -f deploy/oracle/docker-compose.yml up -d --build
 E2E_BASE_URL=https://app.127.0.0.1.sslip.io npx playwright test   # e2e + real voice/screen share
 ```
 
-Result of that rehearsal: all 8 browser tests passed through Caddy over HTTPS (sign-up,
+Rehearsed again on 2026-12-02 with our own media server: all 9 browser tests passed through
+Caddy over HTTPS (voice, 1080p screen share with sound, the "nobody watching" test), with the
+webhook reaching the app inside Docker. The production sign-up limit (10 per IP per hour)
+stops a full run from one PC after 5 tests' worth of accounts: clear the `RateLimitBucket`
+table of the test database between runs.
+
+Result of the first rehearsal (2026-12-01, with LiveKit as the media server): all 8 browser tests passed through Caddy over HTTPS (sign-up,
 login, friends, groups, live chat, voice, 1080p screen share), client IPs can't be faked
 past Caddy, and a full disaster drill (wipe database + local backups → fetch the encrypted
 off-site copy → restore) brought every account back with its old password.

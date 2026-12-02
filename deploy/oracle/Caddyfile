@@ -20,7 +20,8 @@
 	}
 }
 
-# LiveKit signalling (wss://). Voice and video then flow directly over 7881/TCP + 7882/UDP.
-{$LIVEKIT_DOMAIN} {
-	reverse_proxy livekit:7880
+# Media server signalling (wss://…/rtc). Voice and video then flow directly over
+# 7882/UDP (or 7881/TCP). Its control API (7879) is never exposed.
+{$MEDIA_DOMAIN} {
+	reverse_proxy media:7880
 }

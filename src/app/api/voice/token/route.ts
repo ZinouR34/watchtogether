@@ -5,7 +5,7 @@ import { issueVoiceToken } from "@/lib/services/voice";
 import { voiceTokenSchema } from "@/lib/validation/social";
 
 /**
- * Short-lived LiveKit token for one voice channel. Membership and capacity are
+ * Short-lived media server token for one voice channel. Membership and capacity are
  * decided server-side; the client only names the channel it wants to join.
  */
 export const POST = apiRoute(async (request) => {

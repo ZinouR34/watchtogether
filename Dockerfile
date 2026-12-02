@@ -1,7 +1,9 @@
 # syntax=docker/dockerfile:1.7
 # WatchTogether production image (Next.js standalone output).
 #
-#   docker build --build-arg NEXT_PUBLIC_LIVEKIT_URL=wss://livekit.example.com -t watchtogether .
+#   docker build --build-arg NEXT_PUBLIC_MEDIA_URL=wss://live.example.com -t watchtogether .
+#
+# The media server (voice + screen share) has its own image: media-server/Dockerfile.
 #
 # Targets:
 #   runner   – the web app (default)
@@ -27,9 +29,9 @@ FROM base AS builder
 COPY --from=deps /app/node_modules ./node_modules
 COPY . .
 COPY --from=deps /app/src/generated ./src/generated
-# Inlined into the client bundle at build time: the URL browsers use to reach LiveKit.
-ARG NEXT_PUBLIC_LIVEKIT_URL
-ENV NEXT_PUBLIC_LIVEKIT_URL=${NEXT_PUBLIC_LIVEKIT_URL}
+# Inlined into the client bundle at build time: the URL browsers use to reach the media server.
+ARG NEXT_PUBLIC_MEDIA_URL
+ENV NEXT_PUBLIC_MEDIA_URL=${NEXT_PUBLIC_MEDIA_URL}
 RUN npm run build
 
 # ---- migrations -----------------------------------------------------------

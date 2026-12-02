@@ -1,6 +1,5 @@
 "use client";
 
-import { useMediaDeviceSelect } from "@livekit/components-react";
 import { SlidersVertical } from "lucide-react";
 import { Label } from "@/components/ui/label";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
@@ -8,28 +7,26 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Slider } from "@/components/ui/slider";
 import { ControlButton } from "@/components/voice/control-button";
 import { useVoice } from "@/components/voice/voice-context";
+import { useMediaDevices } from "@/hooks/use-media-devices";
 import { useT } from "@/lib/i18n/client";
 
 function DeviceSelect({ kind, label }: { kind: "audioinput" | "audiooutput"; label: string }) {
   const t = useT();
-  const { room } = useVoice();
-  const { devices, activeDeviceId, setActiveMediaDevice } = useMediaDeviceSelect({ kind, room });
+  const { audio } = useVoice();
+  const devices = useMediaDevices(kind);
+  const active = kind === "audioinput" ? audio.microphone : audio.speaker;
+  const setActive = kind === "audioinput" ? audio.setMicrophone : audio.setSpeaker;
   const id = `device-${kind}`;
-  const options = devices.filter((d) => d.deviceId);
   return (
     <div className="flex flex-col gap-2">
       <Label htmlFor={id}>{label}</Label>
-      <Select
-        value={activeDeviceId || "default"}
-        onValueChange={(v) => void setActiveMediaDevice(v)}
-        disabled={options.length === 0}
-      >
+      <Select value={active || "default"} onValueChange={(v) => setActive(v === "default" ? "" : v)} disabled={devices.length === 0}>
         <SelectTrigger id={id} className="w-full">
           <SelectValue placeholder={t.controls.defaultDevice} />
         </SelectTrigger>
         <SelectContent>
-          {options.length === 0 && <SelectItem value="default">{t.controls.defaultDevice}</SelectItem>}
-          {options.map((d, i) => (
+          {!devices.some((d) => d.deviceId === "default") && <SelectItem value="default">{t.controls.defaultDevice}</SelectItem>}
+          {devices.map((d, i) => (
             <SelectItem key={d.deviceId} value={d.deviceId}>
               {d.label || `${label} ${i + 1}`}
             </SelectItem>

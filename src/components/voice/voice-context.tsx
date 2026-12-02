@@ -1,17 +1,18 @@
 "use client";
 
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { AudioTrack, RoomContext, useTracks, type TrackReference } from "@livekit/components-react";
-import { DisconnectReason, Room, RoomEvent, Track, VideoPresets } from "livekit-client";
 import { toast } from "sonner";
 import { useAppActions, useAppState } from "@/components/app/app-state";
 import { DesktopSharePicker } from "@/components/streaming/desktop-share-picker";
 import { useLocalStorageState } from "@/hooks/use-local-storage-state";
+import { useRoomSnapshot } from "@/hooks/use-media-room";
 import { useScreenShare, type ScreenShareController } from "@/hooks/use-screen-share";
 import { ApiError, apiFetch } from "@/lib/api/client";
 import { useT } from "@/lib/i18n/client";
+import { MediaRoom } from "@/lib/media/client/room";
 import { classifyMediaError, microphoneErrorMessage } from "@/lib/streaming/media-errors";
 import type { VoiceTokenDto } from "@/types/api";
+import { RemoteAudio } from "./media-elements";
 
 export type VoiceStatus = "idle" | "connecting" | "connected";
 
@@ -22,10 +23,18 @@ type AudioPrefs = {
   setStreamVolume: (v: number) => void;
   setVoiceVolume: (v: number) => void;
   setParticipantVolume: (identity: string, v: number) => void;
+  /** Chosen microphone / speaker device id ("" = system default). */
+  microphone: string;
+  speaker: string;
+  setMicrophone: (deviceId: string) => void;
+  setSpeaker: (deviceId: string) => void;
+  /** The browser refused to start playing sound until the user clicks something. */
+  blocked: boolean;
+  startAudio: () => void;
 };
 
 type VoiceValue = {
-  room: Room;
+  room: MediaRoom;
   status: VoiceStatus;
   /** The voice channel we are in (or joining). */
   channelId: string | null;
@@ -50,32 +59,21 @@ export function useVoice(): VoiceValue {
 
 const isBool = (v: unknown): v is boolean => typeof v === "boolean";
 const isVolume = (v: unknown): v is number => typeof v === "number" && v >= 0 && v <= 1;
-
-function createRoom() {
-  return new Room({
-    // Subscribe to the simulcast layer that matches the rendered size; pause hidden video.
-    adaptiveStream: { pixelDensity: "screen" },
-    // Stop encoding layers nobody is watching.
-    dynacast: true,
-    disconnectOnPageLeave: true,
-    audioCaptureDefaults: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
-    publishDefaults: { dtx: true, red: true, videoCodec: "vp8", screenShareEncoding: VideoPresets.h1080.encoding },
-  });
-}
+const isDeviceId = (v: unknown): v is string => typeof v === "string" && v.length <= 512;
 
 function reportVoiceState(body: { channelId: string | null; muted?: boolean; deafened?: boolean; sharing?: boolean }) {
   return apiFetch("/api/voice/state", { method: "POST", body }).catch(() => undefined);
 }
 
 /**
- * One LiveKit connection for the whole app: you stay in a voice channel while
+ * One media connection for the whole app: you stay in a voice channel while
  * browsing other channels and groups, like a phone call in the background.
  */
 export function VoiceProvider({ children }: { children: ReactNode }) {
   const t = useT();
   const { epoch } = useAppState();
   const { onGroupRemoved } = useAppActions();
-  const [room] = useState(createRoom);
+  const [room] = useState(() => new MediaRoom());
   const share = useScreenShare(room);
   const [status, setStatus] = useState<VoiceStatus>("idle");
   const [channel, setChannel] = useState<{ id: string; groupId: string | null } | null>(null);
@@ -83,7 +81,11 @@ export function VoiceProvider({ children }: { children: ReactNode }) {
   const [deafened, setDeafened] = useLocalStorageState("wt.voice.deafened", false, isBool);
   const [streamVolume, setStreamVolume] = useLocalStorageState("wt.movieVolume", 1, isVolume);
   const [voiceVolume, setVoiceVolume] = useLocalStorageState("wt.voiceVolume", 1, isVolume);
+  const [microphone, setMicrophonePref] = useLocalStorageState("wt.audioinput", "", isDeviceId);
+  const [speaker, setSpeaker] = useLocalStorageState("wt.audiooutput", "", isDeviceId);
   const [participantVolumes, setParticipantVolumes] = useState<Record<string, number>>({});
+  const [audioBlocked, setAudioBlocked] = useState(false);
+  const [audioUnlock, setAudioUnlock] = useState(0);
   const joinSeq = useRef(0);
   const leaving = useRef(false);
   const channelRef = useRef(channel);
@@ -122,9 +124,9 @@ export function VoiceProvider({ children }: { children: ReactNode }) {
         const token = await apiFetch<VoiceTokenDto>("/api/voice/token", { method: "POST", body: { channelId } });
         if (seq !== joinSeq.current) return;
         setChannel({ id: channelId, groupId: token.groupId });
-        await room.connect(token.serverUrl, token.token, { autoSubscribe: true });
+        await room.connect(token.serverUrl, token.token);
         if (seq !== joinSeq.current) {
-          await room.disconnect();
+          await disconnectMedia();
           return;
         }
         setStatus("connected");
@@ -139,11 +141,18 @@ export function VoiceProvider({ children }: { children: ReactNode }) {
     [disconnectMedia, room, t],
   );
 
+  // The chosen microphone (also used the first time the mic opens).
+  useEffect(() => {
+    room.setMicrophoneDevice(microphone || undefined).catch((error) => {
+      toast.error(microphoneErrorMessage(classifyMediaError(error), t));
+    });
+  }, [microphone, room, t]);
+
   // Microphone follows mute/deafen while connected.
   useEffect(() => {
     if (status !== "connected") return;
     const enable = !muted && !deafened;
-    room.localParticipant.setMicrophoneEnabled(enable).catch((error) => {
+    room.setMicrophoneEnabled(enable).catch((error) => {
       if (!enable) return;
       setMuted(true);
       toast.error(microphoneErrorMessage(classifyMediaError(error), t));
@@ -166,22 +175,21 @@ export function VoiceProvider({ children }: { children: ReactNode }) {
   }, [channel, deafened, epoch, muted, sharing, status]);
 
   // Dropped by the server / network: clean up and say so.
-  useEffect(() => {
-    const onDisconnected = (reason?: DisconnectReason) => {
-      if (leaving.current || reason === DisconnectReason.CLIENT_INITIATED) return;
-      const wasIn = channelRef.current;
-      setStatus("idle");
-      setChannel(null);
-      if (wasIn) {
-        void reportVoiceState({ channelId: null });
-        toast(reason === DisconnectReason.DUPLICATE_IDENTITY ? t.voice.duplicate : t.voice.disconnected);
-      }
-    };
-    room.on(RoomEvent.Disconnected, onDisconnected);
-    return () => {
-      room.off(RoomEvent.Disconnected, onDisconnected);
-    };
-  }, [room, t]);
+  useEffect(
+    () =>
+      room.onDisconnected((reason) => {
+        if (leaving.current || reason === "client") return;
+        joinSeq.current += 1;
+        const wasIn = channelRef.current;
+        setStatus("idle");
+        setChannel(null);
+        if (wasIn) {
+          void reportVoiceState({ channelId: null });
+          toast(reason === "duplicate" ? t.voice.duplicate : t.voice.disconnected);
+        }
+      }),
+    [room, t],
+  );
 
   // Removed from (or deleted) the group we're talking in.
   useEffect(
@@ -197,10 +205,13 @@ export function VoiceProvider({ children }: { children: ReactNode }) {
     const onUnload = () => {
       if (!channelRef.current) return;
       navigator.sendBeacon("/api/voice/state", new Blob([JSON.stringify({ channelId: null })], { type: "application/json" }));
+      void room.disconnect();
     };
     window.addEventListener("pagehide", onUnload);
     return () => window.removeEventListener("pagehide", onUnload);
-  }, []);
+  }, [room]);
+
+  const onAudioBlocked = useCallback(() => setAudioBlocked(true), []);
 
   const value = useMemo<VoiceValue>(
     () => ({
@@ -227,6 +238,15 @@ export function VoiceProvider({ children }: { children: ReactNode }) {
         setStreamVolume,
         setVoiceVolume,
         setParticipantVolume: (identity, v) => setParticipantVolumes((prev) => ({ ...prev, [identity]: v })),
+        microphone,
+        speaker,
+        setMicrophone: setMicrophonePref,
+        setSpeaker,
+        blocked: audioBlocked,
+        startAudio: () => {
+          setAudioBlocked(false);
+          setAudioUnlock((n) => n + 1);
+        },
       },
     }),
     [
@@ -245,41 +265,48 @@ export function VoiceProvider({ children }: { children: ReactNode }) {
       participantVolumes,
       setStreamVolume,
       setVoiceVolume,
+      microphone,
+      speaker,
+      setMicrophonePref,
+      setSpeaker,
+      audioBlocked,
     ],
   );
 
   return (
     <VoiceContext value={value}>
-      <RoomContext.Provider value={room}>
-        {children}
-        {status === "connected" && <VoiceAudio />}
-        <DesktopSharePicker share={share} />
-      </RoomContext.Provider>
+      {children}
+      {status === "connected" && <VoiceAudio unlock={audioUnlock} onBlocked={onAudioBlocked} />}
+      <DesktopSharePicker share={share} />
     </VoiceContext>
   );
 }
-
-const clamp = (v: number) => Math.min(1, Math.max(0, v));
 
 /**
  * Plays everyone's voice and shared-screen sound (never our own — no echo).
  * Deafen silences everything; stream and voice volumes are independent.
  */
-function VoiceAudio() {
-  const { audio, deafened } = useVoice();
-  const refs = useTracks([Track.Source.Microphone, Track.Source.ScreenShareAudio], { onlySubscribed: true }).filter(
-    (ref): ref is TrackReference => !ref.participant.isLocal && !!ref.publication,
-  );
+function VoiceAudio({ unlock, onBlocked }: { unlock: number; onBlocked: () => void }) {
+  const { room, audio, deafened } = useVoice();
+  const { tracks } = useRoomSnapshot(room);
   return (
     <div hidden>
-      {refs.map((ref) => {
-        const isStream = ref.source === Track.Source.ScreenShareAudio;
-        const volume = deafened
-          ? 0
-          : isStream
-            ? audio.streamVolume
-            : audio.voiceVolume * (audio.participantVolumes[ref.participant.identity] ?? 1);
-        return <AudioTrack key={`${ref.participant.identity}:${ref.publication.trackSid}`} trackRef={ref} volume={clamp(volume)} />;
+      {tracks.map((track) => {
+        if (track.isLocal || track.kind !== "audio" || !track.track) return null;
+        const isStream = track.source === "screen-audio";
+        const volume = deafened ? 0 : isStream ? audio.streamVolume : audio.voiceVolume * (audio.participantVolumes[track.identity] ?? 1);
+        return (
+          <RemoteAudio
+            key={track.id}
+            track={track.track}
+            volume={volume}
+            sinkId={audio.speaker}
+            unlock={unlock}
+            onBlocked={onBlocked}
+            data-identity={track.identity}
+            data-source={track.source}
+          />
+        );
       })}
     </div>
   );

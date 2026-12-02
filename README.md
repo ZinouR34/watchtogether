@@ -11,9 +11,12 @@ A desktop app for hanging out with friends: add friends by username, create
   (Server-Sent Events).
 - **Voice channels**: stay connected while browsing, mute / deafen, speaking
   indicators, per-person volume.
-- **Screen sharing in voice** via `getDisplayMedia` → **LiveKit SFU** (one upstream
-  track, fan-out to viewers, simulcast + adaptive streaming). Presets: 480p, 720p,
-  1080p at **30, 60 or 120 fps**; VP8 (default, with simulcast) or H.264.
+- **Our own media server** ([media-server/](media-server/), an SFU built on the mediasoup
+  packet engine): one upstream track per sharer, fanned out to everyone in the channel;
+  simulcast with per-viewer layer choice, layers nobody watches switched off, speaking
+  detection, signed join tokens. How it works: [docs/MEDIA.md](docs/MEDIA.md).
+- **Screen sharing in voice** via `getDisplayMedia`. Presets: 480p, 720p, 1080p at
+  **30, 60 or 120 fps**; VP8 (default, with simulcast) or H.264.
 - **Windows desktop app** ([desktop/](desktop/), Electron): native screen/window
   picker with system audio, and the **Theater** — plays a movie file or website
   inside the app and streams it directly at up to the display's refresh rate, with
@@ -22,19 +25,19 @@ A desktop app for hanging out with friends: add friends by username, create
 - **Auth.js** credentials auth with revocable sessions; Postgres + Prisma 7.
 - Next.js 16 (App Router) · React 19 · TypeScript · Tailwind 4 · shadcn/ui · Lucide.
 
-Docs: [Architecture](docs/ARCHITECTURE.md) · [Desktop app](docs/DESKTOP.md) ·
+Docs: [Architecture](docs/ARCHITECTURE.md) · [Voice & screen share (media server)](docs/MEDIA.md) · [Desktop app](docs/DESKTOP.md) ·
 [Oracle server ($0)](docs/ORACLE.md) · [Deployment](docs/DEPLOYMENT.md) · [Security](docs/SECURITY.md) · [Testing report](docs/TESTING.md)
 
 ---
 
 ## Quick start (local development)
 
-Prerequisites: **Node.js 24**, **Docker Desktop** (for Postgres + LiveKit), Chrome or Edge.
+Prerequisites: **Node.js 24**, **Docker Desktop** (for Postgres + the media server), Chrome or Edge.
 
 ```bash
 npm install                 # also generates the Prisma client
 npm run setup:env           # creates .env with random secrets (never committed)
-npm run infra:up            # Postgres on :5433, LiveKit on :7880/7881/7882
+npm run infra:up            # Postgres on :5433, media server on :7880 (+ media 7881/tcp, 7882/udp)
 npm run db:deploy           # apply migrations
 npm run dev                 # http://localhost:3000
 ```
@@ -49,25 +52,6 @@ HTTPS and backups — runs on **one Oracle Cloud Always Free server** with Docke
 The desktop app has that server's address built in: friends open it, sign in or sign
 up, and they're together — nobody types an address. Step by step:
 **[docs/ORACLE.md](docs/ORACLE.md)** (setup in `deploy/oracle/`).
-
-### Quick test over the internet from your computer (temporary)
-
-`npm run share` puts your local server online for a while, without a server:
-
-1. Create a free project at [cloud.livekit.io](https://cloud.livekit.io) (LiveKit Cloud relays
-   the video/audio to your friends; check its free-plan limits). In **Settings → Keys** create
-   a key.
-2. Fill in `.env.share` (copy `.env.share.example`): project URL (`wss://….livekit.cloud`),
-   API key and API secret. The file is git-ignored.
-3. Install Cloudflare's tunnel tool once: `winget install --id Cloudflare.cloudflared`
-   (free, no account needed for quick tunnels).
-4. With Postgres running (`npm run infra:up`), run `npm run share`. It builds the app,
-   opens a public `https://….trycloudflare.com` address and prints it.
-5. Open that address in Chrome or Edge, sign in, add your friends by username and
-   invite them into a group. (The desktop app opens its built-in address instead.)
-
-Your computer must stay on with `npm run share` running, and the address changes every
-time — fine for a test, not for a group of friends. For that, use the Oracle server above.
 
 ### Desktop app (Windows)
 
@@ -84,8 +68,8 @@ Control — see [docs/DESKTOP.md](docs/DESKTOP.md#packaging).
 
 ### Testing with other devices on your network
 
-`LIVEKIT_NODE_IP` in `.env` defaults to `127.0.0.1`, which only works on the same
-machine. Set it to your LAN IP, set `NEXT_PUBLIC_LIVEKIT_URL=ws://<LAN-IP>:7880`,
+`MEDIA_ANNOUNCED_ADDRESS` in `.env` defaults to `127.0.0.1`, which only works on the same
+machine. Set it to your LAN IP, set `NEXT_PUBLIC_MEDIA_URL=ws://<LAN-IP>:7880`,
 and restart (`npm run infra:up` and `npm run dev`). Note that browsers only allow
 screen capture and microphone access on **HTTPS or localhost**, so remote
 devices need HTTPS for the app (e.g. a TLS reverse proxy — see the deployment guide).
@@ -97,12 +81,14 @@ devices need HTTPS for the app (e.g. a TLS reverse proxy — see the deployment 
 | `npm run dev` / `build` / `start` | Next.js dev server / production build / production server |
 | `npm run lint` / `typecheck` | ESLint (incl. React Compiler rules) / `tsc --noEmit` |
 | `npm run setup:env` | Create `.env` from `.env.example` with generated secrets |
-| `npm run infra:up` / `infra:down` | Start/stop Postgres + LiveKit (docker compose) |
+| `npm run infra:up` / `infra:down` | Build + start / stop Postgres and the media server (docker compose) |
+| `npm run media:test` / `media:typecheck` | Media server unit tests (Node's test runner) / its type check |
+| `npm run media:install` / `media:logs` | Install the media server's packages (types; it runs in Docker) / follow its logs |
 | `npm run db:migrate` / `db:deploy` / `db:studio` | Prisma migrate dev / deploy / Studio |
 | `npm run test:unit` | Vitest unit tests (no services needed) |
 | `npm run test:integration` | Vitest integration tests against a real Postgres test DB |
 | `npm run test:e2e` | Playwright end-to-end tests (builds and serves the app on :3100) |
-| `npm run test:media` | Playwright real-media tests through the LiveKit SFU |
+| `npm run test:media` | Playwright real-media tests through our media server |
 | `npm run desktop` / `desktop:dev` | Desktop app (built-in server address) / desktop app on localhost:3000 |
 | `npm run desktop:install` / `desktop:dist` | Install the desktop app's tooling / build the Windows installer |
 | `npm run desktop:shortcut` | Desktop + Start-menu shortcut that opens the desktop app (no installer needed) |
@@ -111,8 +97,8 @@ devices need HTTPS for the app (e.g. a TLS reverse proxy — see the deployment 
 
 See [`.env.example`](.env.example) for every variable with comments, and the
 [deployment guide](docs/DEPLOYMENT.md#2-environment-variables) for production
-values. Required: `APP_URL`, `DATABASE_URL`, `AUTH_SECRET`, `LIVEKIT_API_KEY`,
-`LIVEKIT_API_SECRET`, `LIVEKIT_URL`, `NEXT_PUBLIC_LIVEKIT_URL`.
+values. Required: `APP_URL`, `DATABASE_URL`, `AUTH_SECRET`, `MEDIA_SECRET`,
+`MEDIA_API_URL`, `NEXT_PUBLIC_MEDIA_URL`.
 
 ## Browser support
 

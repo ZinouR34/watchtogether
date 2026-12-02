@@ -14,7 +14,7 @@ const baseURL = externalBaseURL ?? `http://localhost:${PORT}`;
 
 /**
  * E2E + real-media tests run against a production build on :3100 with its own
- * database (watchtogether_e2e) and the real LiveKit server from docker compose.
+ * database (watchtogether_e2e) and the real media server from docker compose.
  * Media tests use Chromium's fake capture devices: getDisplayMedia yields a
  * 1920×1080@30 synthetic screen plus a synthetic audio track, and the fake
  * microphone emits a periodic tone.

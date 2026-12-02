@@ -25,7 +25,7 @@ WatchTogether server — that adds what a browser tab cannot do well:
 |---|---|
 | **Electron + TypeScript** (chosen) | Ships its own Chromium, so the whole media stack is the same C++ WebRTC engine (libwebrtc, hardware encoders) the web app already uses — on every PC, at a known version. Gives the main process control of capture (`setDisplayMediaRequestHandler`, `desktopCapturer`, WebContents capture, Windows loopback audio) and of Chromium switches. Reuses 100 % of the React UI. |
 | Tauri (Rust + system WebView2) | Smaller download, but WebView2 offers no control over capture sources, no system-audio loopback and no Chromium switches — the features this app exists for. |
-| Fully native client (Rust/C++ + LiveKit Rust SDK) | The only way past Chromium's own capture limits (see below), but months of work and a second UI. Worth it later only as a small native *capture module*, not a rewrite. |
+| Fully native client (Rust/C++ + a native WebRTC library) | The only way past Chromium's own capture limits (see below), but months of work and a second UI. Worth it later only as a small native *capture module*, not a rewrite. |
 
 The language is not the bottleneck: media is already encoded by C++/GPU code. What
 matters is which capture path and which encoder are used — that is what the app
@@ -52,7 +52,7 @@ controls.
  │  (contract: src/lib/desktop/       │  └─────────────────────────────────┘
  │   contract.d.ts)                   │
  └──────────────┬─────────────────────┘
-                │ WebRTC (same code as the browser) → LiveKit SFU → viewers
+                │ WebRTC (same code as the browser) → our media server → viewers
 ```
 
 **Share flow:** the web app (when `window.watchTogetherDesktop` exists) opens its own
@@ -101,7 +101,8 @@ signed runtime and are not affected.
 
 Measured on the development laptop — Core i5-10500H, Intel UHD 630 + GTX 1650
 (hybrid), 1920×1080 @ **120 Hz** — sharer = desktop app in a voice channel (microphone
-on, as always), through the local LiveKit SFU, to a second member in Chromium. The
+on, as always), through the local SFU (LiveKit at the time of these measurements; the
+browser-side encoder limits below do not depend on the server), to a second member in Chromium. The
 Next.js server, the SFU and the viewer ran **on the same laptop**, so real use (viewers
 on their own PCs) should do at least this well. Numbers are what the viewer decoded.
 
@@ -157,7 +158,7 @@ What limits each path (all measured):
 
 - Code signing + auto-update (electron-updater with a release feed).
 - Native capture module for full-screen capture above 60 fps (Windows Graphics
-  Capture + NVENC/Quick Sync, published through the LiveKit Rust SDK).
+  Capture + NVENC/Quick Sync, published to our media server through a native WebRTC library).
 - `watchtogether://` links that open a group or channel in the app directly.
 - Desktop notifications for messages and invites while the app is in the background.
 - macOS: system picker (`useSystemPicker`) and ScreenCaptureKit audio.

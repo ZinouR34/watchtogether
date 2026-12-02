@@ -74,5 +74,5 @@ sudo systemctl reload ssh || sudo systemctl reload sshd || true
 echo
 echo "✔ Server ready. Log out and back in once (so the docker group applies), then:"
 echo "    cd ~/watchtogether/deploy/oracle"
-echo "    scripts/init-env.sh <app-domain> <livekit-domain> <email>"
+echo "    scripts/init-env.sh <app-domain> <media-domain> <email>"
 echo "    docker compose up -d --build"

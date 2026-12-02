@@ -35,10 +35,9 @@ describe("assertSameOrigin (CSRF defence)", () => {
       APP_URL: "https://watch.example",
       DATABASE_URL: "postgresql://u:p@localhost:5432/db",
       AUTH_SECRET: "x".repeat(40),
-      LIVEKIT_API_KEY: "APIkey",
-      LIVEKIT_API_SECRET: "s".repeat(40),
-      LIVEKIT_URL: "http://localhost:7880",
-      NEXT_PUBLIC_LIVEKIT_URL: "ws://localhost:7880",
+      MEDIA_SECRET: "s".repeat(40),
+      MEDIA_API_URL: "http://localhost:7879",
+      NEXT_PUBLIC_MEDIA_URL: "ws://localhost:7880",
     });
     resetEnvCache();
   });

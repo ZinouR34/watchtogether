@@ -8,7 +8,7 @@ import {
 } from "@/lib/constants";
 import { db } from "@/lib/db/client";
 import { AppError } from "@/lib/errors";
-import { getMediaGateway } from "@/lib/livekit/gateway";
+import { getMediaGateway } from "@/lib/media/gateway";
 import { enforceRateLimit, LIMITS } from "@/lib/rate-limit";
 import { hub } from "@/lib/realtime/hub";
 import {

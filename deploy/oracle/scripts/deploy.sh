@@ -13,7 +13,7 @@ cd "$(dirname "$0")/.."
 # shellcheck disable=SC1091
 APP_DOMAIN="$(grep -E '^APP_DOMAIN=' .env | cut -d= -f2-)"
 
-images=(watchtogether-app watchtogether-migrate watchtogether-backup)
+images=(watchtogether-app watchtogether-migrate watchtogether-media watchtogether-backup)
 
 wait_healthy() {
   echo "▶ Waiting for https://$APP_DOMAIN/api/health …"

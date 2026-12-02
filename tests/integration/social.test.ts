@@ -1,7 +1,8 @@
-import { TokenVerifier } from "livekit-server-sdk";
 import { describe, expect, it } from "vitest";
 import { db } from "@/lib/db/client";
 import { AppError } from "@/lib/errors";
+import { POST as mediaWebhook } from "@/app/api/media/webhook/route";
+import { signWebhook, verifyMediaToken } from "@/lib/media/keys";
 import { hub } from "@/lib/realtime/hub";
 import { getAppBootstrap } from "@/lib/services/bootstrap";
 import { acceptFriendRequest, areFriends, listFriends, removeFriendship, sendFriendRequest } from "@/lib/services/friends";
@@ -255,16 +256,14 @@ describe("messages", () => {
 });
 
 describe("voice", () => {
-  const verifier = () => new TokenVerifier(process.env.LIVEKIT_API_KEY!, process.env.LIVEKIT_API_SECRET!);
-
   it("members get a token for exactly that channel; outsiders and text channels are refused", async () => {
     const { member, voice, text } = await groupWithMember();
     const outsider = await makeUser("Outsider");
     const token = await issueVoiceToken(member, voice.id);
-    expect(token).toMatchObject({ channelId: voice.id, identity: member.id, serverUrl: process.env.NEXT_PUBLIC_LIVEKIT_URL });
-    const claims = await verifier().verify(token.token);
-    expect(claims.video).toMatchObject({ room: `wt_vc_${voice.id}`, roomJoin: true, canPublishData: false });
-    expect(media.callsTo("ensureRoom").map((c) => c.args[0])).toEqual([voice.id]);
+    expect(token).toMatchObject({ channelId: voice.id, identity: member.id, serverUrl: process.env.NEXT_PUBLIC_MEDIA_URL });
+    const claims = verifyMediaToken(process.env.MEDIA_SECRET!, token.token);
+    expect(claims).toMatchObject({ sub: member.id, room: voice.id, name: member.name, publish: ["mic", "screen", "screen-audio"] });
+    expect(media.calls).toEqual([]); // rooms are created by the media server on first join
 
     await expect(issueVoiceToken(outsider, voice.id)).rejects.toSatisfy(code("NOT_FOUND"));
     await expect(issueVoiceToken(member, text.id)).rejects.toSatisfy(code("WRONG_CHANNEL_TYPE"));
@@ -293,6 +292,23 @@ describe("voice", () => {
 
     await onVoiceParticipantLeft(second.id, member.id);
     expect((await getAppBootstrap({ ...owner, createdAt: new Date() })).voice).toEqual([]);
+  });
+
+  it("the media server's signed webhook takes someone out of voice; unsigned or forged calls are refused", async () => {
+    const { member, voice } = await groupWithMember();
+    await setVoiceState(member, { channelId: voice.id, muted: false, deafened: false, sharing: false });
+    const body = JSON.stringify({ event: "participant_left", room: voice.id, identity: member.id, at: Date.now() });
+    const call = (headers: Record<string, string>) =>
+      mediaWebhook(new Request("http://localhost/api/media/webhook", { method: "POST", body, headers }));
+
+    expect((await call({})).status).toBe(401);
+    const now = Date.now();
+    expect((await call({ "x-media-timestamp": String(now), "x-media-signature": signWebhook("x".repeat(40), body, now) })).status).toBe(401);
+    expect(hub.getVoice(member.id)).not.toBeNull();
+
+    const res = await call({ "x-media-timestamp": String(now), "x-media-signature": signWebhook(process.env.MEDIA_SECRET!, body, now) });
+    expect(res.status).toBe(200);
+    expect(hub.getVoice(member.id)).toBeNull();
   });
 
   it("removing someone from the group disconnects them from its voice channels", async () => {
