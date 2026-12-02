@@ -6,14 +6,13 @@ loadTestEnv();
 // Point every module at the isolated test database BEFORE anything connects.
 process.env.DATABASE_URL = databaseUrlFor("test");
 process.env.APP_URL = "http://localhost:3000";
-process.env.LIVEKIT_API_KEY ||= "APItestkey";
-process.env.LIVEKIT_API_SECRET ||= "test-secret-that-is-long-enough-for-livekit-32+";
-process.env.LIVEKIT_URL ||= "http://localhost:7880";
-process.env.NEXT_PUBLIC_LIVEKIT_URL ||= "ws://localhost:7880";
+process.env.MEDIA_SECRET ||= "test-media-secret-that-is-long-enough-32+";
+process.env.MEDIA_API_URL ||= "http://localhost:7879";
+process.env.NEXT_PUBLIC_MEDIA_URL ||= "ws://localhost:7880";
 process.env.AUTH_SECRET ||= "test-auth-secret-test-auth-secret-0123456789";
 
 const { db, disconnectDb } = await import("@/lib/db/client");
-const { setMediaGatewayForTesting } = await import("@/lib/livekit/gateway");
+const { setMediaGatewayForTesting } = await import("@/lib/media/gateway");
 const { hub } = await import("@/lib/realtime/hub");
 
 setMediaGatewayForTesting(media);

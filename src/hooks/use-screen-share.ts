@@ -1,10 +1,10 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { LocalAudioTrack, LocalVideoTrack, RoomEvent, type Room } from "livekit-client";
 import { toast } from "sonner";
 import { useDesktopBridge } from "@/lib/desktop/bridge";
 import { useT } from "@/lib/i18n/client";
+import type { MediaRoom } from "@/lib/media/client/room";
 import { captureScreen, checkScreenCaptureSupport, type CapturedScreen } from "@/lib/streaming/capture";
 import { classifyMediaError, screenShareErrorMessage } from "@/lib/streaming/media-errors";
 import {
@@ -34,7 +34,13 @@ export type DesktopShareChoice = { kind: "source"; sourceId: string; sourceKind:
 const isSurface = (v: unknown): v is PreferredSurface => v === "monitor" || v === "window" || v === "browser";
 const isBool = (v: unknown): v is boolean => typeof v === "boolean";
 
-type Active = { capture: CapturedScreen; video: LocalVideoTrack; audio: LocalAudioTrack | null };
+type Active = { capture: CapturedScreen };
+
+/** The size actually captured (a window can be smaller than the preset asked for). */
+function capturedSize(track: MediaStreamTrack, fallback: { width: number; height: number }) {
+  const { width, height } = track.getSettings();
+  return width && height ? { width, height } : fallback;
+}
 
 /**
  * Host-side screen sharing controller: capture via getDisplayMedia, publish one
@@ -46,7 +52,7 @@ type Active = { capture: CapturedScreen; video: LocalVideoTrack; audio: LocalAud
  * (`desktop` bridge present) `start()` opens the app's picker instead; the
  * choice is armed in the desktop shell, then the same getDisplayMedia() call runs.
  */
-export function useScreenShare(room: Room) {
+export function useScreenShare(room: MediaRoom) {
   const t = useT();
   const desktop = useDesktopBridge();
   const [quality, setQualityPref] = useLocalStorageState<QualityId>("wt.quality", DEFAULT_QUALITY, isQualityId);
@@ -81,11 +87,7 @@ export function useScreenShare(room: Room) {
     setStatus("idle");
     setHasAudio(false);
     setCapturedSurface(null);
-    const lp = room.localParticipant;
-    await Promise.allSettled([
-      lp.unpublishTrack(active.video, true),
-      active.audio ? lp.unpublishTrack(active.audio, true) : Promise.resolve(),
-    ]);
+    await Promise.allSettled([room.unpublish("screen"), room.unpublish("screen-audio")]);
     releaseCapture(active);
   }, [room, releaseCapture, setStatus]);
 
@@ -126,20 +128,16 @@ export function useScreenShare(room: Room) {
         return;
       }
 
-      const active: Active = {
-        capture: captured,
-        video: new LocalVideoTrack(captured.video, undefined, true),
-        audio: captured.audio ? new LocalAudioTrack(captured.audio, undefined, true) : null,
-      };
+      const active: Active = { capture: captured };
       activeRef.current = active;
       // The browser's "Stop sharing" button, or closing the desktop Theater, ends the capture.
       captured.video.addEventListener("ended", () => void stop(), { once: true });
 
       try {
         const preset = resolvePreset(quality, fps);
-        await room.localParticipant.publishTrack(active.video, screenVideoPublishOptions(preset, resolveCodec(codec)));
-        if (active.audio) await room.localParticipant.publishTrack(active.audio, screenAudioPublishOptions);
-        setHasAudio(!!active.audio);
+        await room.publish(captured.video, "screen", screenVideoPublishOptions(preset, resolveCodec(codec), capturedSize(captured.video, preset)));
+        if (captured.audio) await room.publish(captured.audio, "screen-audio", screenAudioPublishOptions);
+        setHasAudio(!!captured.audio);
         setCapturedSurface(captured.surface ?? null);
         setStatus("live");
         if (captured.surface === "window") {
@@ -153,7 +151,7 @@ export function useScreenShare(room: Room) {
               onClick: () => void switchSource("browser"),
             },
           });
-        } else if (shareAudio && !active.audio) {
+        } else if (shareAudio && !captured.audio) {
           toast.warning(desktop ? t.desktop.shareSoundUnavailable : t.controls.noSystemAudio, { duration: 12_000 });
         }
       } catch (err) {
@@ -202,20 +200,18 @@ export function useScreenShare(room: Room) {
   }, [start]);
 
   const pause = useCallback(async () => {
-    const active = activeRef.current;
-    if (!active || statusRef.current !== "live") return;
-    await Promise.all([active.video.mute(), active.audio?.mute()]);
+    if (!activeRef.current || statusRef.current !== "live") return;
     setStatus("paused");
-  }, [setStatus]);
+    await Promise.all([room.setPaused("screen", true), room.setPaused("screen-audio", true)]);
+  }, [room, setStatus]);
 
   const resume = useCallback(async () => {
-    const active = activeRef.current;
-    if (!active || statusRef.current !== "paused") return;
-    await Promise.all([active.video.unmute(), active.audio?.unmute()]);
+    if (!activeRef.current || statusRef.current !== "paused") return;
     setStatus("live");
-  }, [setStatus]);
+    await Promise.all([room.setPaused("screen", false), room.setPaused("screen-audio", false)]);
+  }, [room, setStatus]);
 
-  /** Re-scale the capture and republish the video track with the new encoding. */
+  /** Re-scale the capture and republish the video track with the new encoding (new layers / codec). */
   const republish = useCallback(
     async (nextQuality: QualityId, nextFps: FrameRate, nextCodec: CodecPreference) => {
       const active = activeRef.current;
@@ -225,12 +221,11 @@ export function useScreenShare(room: Room) {
       const wasPaused = statusRef.current === "paused";
       try {
         const preset = resolvePreset(nextQuality, nextFps);
-        await active.capture.video.applyConstraints(rescaleConstraints(preset)).catch(() => undefined);
-        await room.localParticipant.unpublishTrack(active.video, false);
-        const next = new LocalVideoTrack(active.capture.video, undefined, true);
-        active.video = next;
-        await room.localParticipant.publishTrack(next, screenVideoPublishOptions(preset, resolveCodec(nextCodec)));
-        if (wasPaused) await next.mute();
+        const video = active.capture.video;
+        await video.applyConstraints(rescaleConstraints(preset)).catch(() => undefined);
+        await room.unpublish("screen");
+        await room.publish(video, "screen", screenVideoPublishOptions(preset, resolveCodec(nextCodec), capturedSize(video, preset)));
+        if (wasPaused) await room.setPaused("screen", true);
       } catch (err) {
         console.error("[screen-share] quality switch failed", err);
         setError(t.media.publishFailed);
@@ -267,21 +262,19 @@ export function useScreenShare(room: Room) {
     [fps, quality, republish, setCodecPref],
   );
 
-  // If the room disconnects, LiveKit drops publications; release the capture too.
-  useEffect(() => {
-    const onDisconnected = () => {
-      const active = activeRef.current;
-      activeRef.current = null;
-      if (active) releaseCapture(active);
-      setStatus("idle");
-      setHasAudio(false);
-      setCapturedSurface(null);
-    };
-    room.on(RoomEvent.Disconnected, onDisconnected);
-    return () => {
-      room.off(RoomEvent.Disconnected, onDisconnected);
-    };
-  }, [room, releaseCapture, setStatus]);
+  // If the room disconnects, its publications are gone; release the capture too.
+  useEffect(
+    () =>
+      room.onDisconnected(() => {
+        const active = activeRef.current;
+        activeRef.current = null;
+        if (active) releaseCapture(active);
+        setStatus("idle");
+        setHasAudio(false);
+        setCapturedSurface(null);
+      }),
+    [room, releaseCapture, setStatus],
+  );
 
   // Stop capturing when the component unmounts (e.g. navigating away).
   useEffect(() => {

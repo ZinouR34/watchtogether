@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'none'; form-action 'none'; base-uri 'none'"
+    />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>WatchTogether</title>
+    <link rel="stylesheet" href="offline.css" />
+  </head>
+  <body>
+    <main class="shell">
+      <header class="brand">
+        <img src="icon.png" alt="" width="40" height="40" />
+        <span>WatchTogether</span>
+      </header>
+
+      <section class="card" aria-labelledby="title" aria-live="polite">
+        <div class="status-icon" aria-hidden="true">
+          <span></span>
+        </div>
+        <h1 id="title">Can't connect to WatchTogether</h1>
+        <p id="message" class="lead">Check your internet connection. WatchTogether will keep trying.</p>
+
+        <div class="actions">
+          <button id="retry-button" type="button">Retry</button>
+          <p id="countdown" class="countdown"></p>
+        </div>
+        <p id="detail" class="detail" hidden></p>
+      </section>
+
+      <footer class="hint">
+        <p id="version" class="version"></p>
+      </footer>
+    </main>
+    <script src="../dist/renderer/offline.js"></script>
+  </body>
+</html>

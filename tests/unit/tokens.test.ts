@@ -1,76 +1,40 @@
-import { TokenVerifier, TrackSource } from "livekit-server-sdk";
 import { describe, expect, it } from "vitest";
-import {
-  buildVoiceGrant,
-  channelIdFromRoomName,
-  createVoiceToken,
-  parseParticipantMetadata,
-  voiceRoomName,
-} from "@/lib/livekit/tokens";
+import { signWebhook, verifyMediaToken, verifyWebhook } from "@/lib/media/keys";
+import { createVoiceToken, VOICE_PUBLISH_SOURCES } from "@/lib/media/tokens";
 
-const apiKey = "APIunitTestKey";
-const apiSecret = "unit-test-secret-which-is-definitely-long-enough";
+const secret = "unit-test-media-secret-which-is-definitely-long-enough";
 
-describe("voice grants", () => {
-  it("members publish voice and screen share, nothing else", () => {
-    const grant = buildVoiceGrant("wt_vc_abc");
-    expect(grant.canPublishSources).toEqual([TrackSource.MICROPHONE, TrackSource.SCREEN_SHARE, TrackSource.SCREEN_SHARE_AUDIO]);
-    expect(grant).toMatchObject({ room: "wt_vc_abc", roomJoin: true, canSubscribe: true, canPublish: true });
+describe("voice tokens", () => {
+  it("lets members publish voice and screen share, nothing else", () => {
+    expect(VOICE_PUBLISH_SOURCES).toEqual(["mic", "screen", "screen-audio"]);
   });
 
-  it("never grants data publishing, metadata updates or admin rights", () => {
-    expect(buildVoiceGrant("r")).toMatchObject({
-      canPublishData: false,
-      canUpdateOwnMetadata: false,
-      roomAdmin: false,
-      roomCreate: false,
-      roomList: false,
-    });
-  });
-});
-
-describe("createVoiceToken", () => {
-  it("issues a signed token for exactly one voice channel", async () => {
-    const jwt = await createVoiceToken({
-      apiKey,
-      apiSecret,
-      channelId: "chan1",
-      identity: "user1",
-      name: "Alex",
-      metadata: { avatar: "rose", username: "alex" },
-      ttlSeconds: 120,
-    });
-    const claims = await new TokenVerifier(apiKey, apiSecret).verify(jwt);
-    expect(claims.sub).toBe("user1");
-    expect(claims.name).toBe("Alex");
-    expect(claims.video).toMatchObject({ room: "wt_vc_chan1", roomJoin: true, canPublishData: false });
-    expect(parseParticipantMetadata(claims.metadata)).toEqual({ avatar: "rose", username: "alex" });
-    expect((claims.exp ?? 0) - Math.floor(Date.now() / 1000)).toBeLessThanOrEqual(120);
+  it("is signed for exactly one voice channel and person", () => {
+    const token = createVoiceToken({ secret, channelId: "chan1", identity: "user1", name: "Alex", username: "alex", avatar: "rose", ttlSeconds: 120 });
+    const claims = verifyMediaToken(secret, token);
+    expect(claims).toMatchObject({ sub: "user1", room: "chan1", name: "Alex", username: "alex", avatar: "rose", publish: VOICE_PUBLISH_SOURCES });
+    expect(claims!.exp - Math.floor(Date.now() / 1000)).toBeLessThanOrEqual(120);
   });
 
-  it("is rejected with the wrong secret", async () => {
-    const jwt = await createVoiceToken({
-      apiKey,
-      apiSecret,
-      channelId: "c",
-      identity: "u",
-      name: "n",
-      metadata: { avatar: "violet", username: "n" },
-    });
-    await expect(new TokenVerifier(apiKey, "another-secret-that-is-long-enough-too").verify(jwt)).rejects.toThrow();
+  it("is rejected with the wrong secret, once expired, or when altered", () => {
+    const now = Date.now();
+    const token = createVoiceToken({ secret, channelId: "c", identity: "u", name: "n", username: "n", avatar: "violet", ttlSeconds: 60 });
+    expect(verifyMediaToken("another-secret-that-is-long-enough-too-0123", token)).toBeNull();
+    expect(verifyMediaToken(secret, token, now + 61_000)).toBeNull();
+    const [header, payload, signature] = token.split(".");
+    const elevated = Buffer.from(JSON.stringify({ ...JSON.parse(Buffer.from(payload, "base64url").toString()), room: "other" })).toString("base64url");
+    expect(verifyMediaToken(secret, `${header}.${elevated}.${signature}`)).toBeNull();
   });
 });
 
-describe("room naming and metadata", () => {
-  it("round-trips voice channel ids through LiveKit room names", () => {
-    expect(voiceRoomName("abc")).toBe("wt_vc_abc");
-    expect(channelIdFromRoomName("wt_vc_abc")).toBe("abc");
-    expect(channelIdFromRoomName("other_abc")).toBeNull();
-  });
-
-  it("parses metadata defensively", () => {
-    expect(parseParticipantMetadata(null)).toBeNull();
-    expect(parseParticipantMetadata("not json")).toBeNull();
-    expect(parseParticipantMetadata('{"avatar":5}')).toEqual({ avatar: "violet", username: "" });
+describe("media webhooks", () => {
+  it("accepts the media server's signature and nothing else", () => {
+    const body = JSON.stringify({ event: "participant_left", room: "c", identity: "u", at: 1 });
+    const now = Date.now();
+    const signature = signWebhook(secret, body, now);
+    expect(verifyWebhook(secret, body, String(now), signature, now)).toBe(true);
+    expect(verifyWebhook(secret, body.replace('"u"', '"x"'), String(now), signature, now)).toBe(false);
+    expect(verifyWebhook("another-secret-that-is-long-enough-too-0123", body, String(now), signature, now)).toBe(false);
+    expect(verifyWebhook(secret, body, String(now - 10 * 60_000), signWebhook(secret, body, now - 10 * 60_000), now)).toBe(false);
   });
 });

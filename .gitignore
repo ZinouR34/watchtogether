@@ -42,7 +42,6 @@ next-env.d.ts
 
 # env template is safe to commit
 !.env.example
-!.env.share.example
 
 # prisma generated client
 /src/generated
@@ -58,3 +57,9 @@ next-env.d.ts
 /desktop/node_modules/
 /desktop/dist/
 /desktop/release/
+
+# production backups on the server (deploy/oracle)
+/deploy/oracle/backups/
+
+# media server (media-server/)
+/media-server/node_modules/

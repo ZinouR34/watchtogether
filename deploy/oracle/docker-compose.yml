@@ -1,0 +1,156 @@
+# WatchTogether — production on ONE server (Oracle Cloud Always Free, Ubuntu 24.04, Arm).
+#
+#   cd deploy/oracle
+#   scripts/init-env.sh watch.example.com live.example.com you@example.com   # once: creates .env
+#   docker compose up -d --build
+#
+# Everything runs here: HTTPS (Caddy, automatic certificates), the app + API (Next.js),
+# PostgreSQL, our media server (voice + screen share, media-server/) and hourly
+# database backups. Only Caddy (80/443 TCP) and the media ports (7881 TCP, 7882 UDP)
+# are reachable from the internet; Postgres, the app and the media server's control
+# API stay on the internal network.
+# See docs/ORACLE.md.
+name: watchtogether-prod
+
+x-service: &service
+  restart: unless-stopped
+  logging:
+    driver: local
+    options:
+      max-size: "10m"
+      max-file: "5"
+
+services:
+  caddy:
+    <<: *service
+    image: caddy:2.10-alpine
+    ports:
+      - "80:80"
+      - "443:443"
+    environment:
+      APP_DOMAIN: ${APP_DOMAIN:?set APP_DOMAIN in .env}
+      MEDIA_DOMAIN: ${MEDIA_DOMAIN:?set MEDIA_DOMAIN in .env}
+      ACME_EMAIL: ${ACME_EMAIL:?set ACME_EMAIL in .env}
+      CADDY_EXTRA_GLOBAL_OPTIONS: ${CADDY_EXTRA_GLOBAL_OPTIONS:-}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+    depends_on:
+      - app
+      - media
+
+  postgres:
+    <<: *service
+    image: postgres:17-alpine
+    shm_size: 256mb
+    environment:
+      POSTGRES_USER: watchtogether
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+      POSTGRES_DB: watchtogether
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U watchtogether -d watchtogether"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  # Applies database migrations, then exits. Runs before every (re)start of the app.
+  migrate:
+    image: watchtogether-migrate:current
+    build:
+      context: ../..
+      target: migrator
+    restart: "no"
+    environment:
+      DATABASE_URL: postgresql://watchtogether:${POSTGRES_PASSWORD}@postgres:5432/watchtogether?schema=public
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  app:
+    <<: *service
+    image: watchtogether-app:current
+    build:
+      context: ../..
+      target: runner
+      args:
+        # Baked into the browser code at build time (public address, not a secret).
+        NEXT_PUBLIC_MEDIA_URL: wss://${MEDIA_DOMAIN}
+    environment:
+      APP_URL: https://${APP_DOMAIN}
+      AUTH_URL: https://${APP_DOMAIN}
+      AUTH_TRUST_HOST: "true"
+      AUTH_SECRET: ${AUTH_SECRET:?set AUTH_SECRET in .env}
+      DATABASE_URL: postgresql://watchtogether:${POSTGRES_PASSWORD}@postgres:5432/watchtogether?schema=public
+      MEDIA_SECRET: ${MEDIA_SECRET:?set MEDIA_SECRET in .env}
+      MEDIA_API_URL: http://media:7879
+      NEXT_PUBLIC_MEDIA_URL: wss://${MEDIA_DOMAIN}
+      CRON_SECRET: ${CRON_SECRET:?set CRON_SECRET in .env}
+      ROOM_CLEANUP_INTERVAL_MS: "300000"
+      # Caddy is the only way in and sets X-Real-IP itself (clients can't spoof it).
+      TRUST_PROXY: "true"
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      postgres:
+        condition: service_healthy
+      media:
+        condition: service_started
+
+  # Our own SFU (media-server/): one room per voice channel, forwards everyone's voice
+  # and screen to the others. Signalling comes through Caddy (wss://MEDIA_DOMAIN/rtc);
+  # the media itself flows straight to 7882/UDP (or 7881/TCP where UDP is blocked).
+  media:
+    <<: *service
+    image: watchtogether-media:current
+    build:
+      context: ../..
+      dockerfile: media-server/Dockerfile
+    environment:
+      MEDIA_SECRET: ${MEDIA_SECRET:?set MEDIA_SECRET in .env}
+      # Empty = ask a STUN server for the public IP at start-up; set it only for local tests.
+      MEDIA_ANNOUNCED_ADDRESS: ${MEDIA_ANNOUNCED_ADDRESS:-}
+      MEDIA_WEBHOOK_URL: http://app:3000/api/media/webhook
+      # Voice channels hold up to 25 people (VOICE_CHANNEL_CAPACITY in the app).
+      MEDIA_ROOM_CAPACITY: "25"
+    ports:
+      - "7881:7881/tcp"
+      - "7882:7882/udp"
+
+  # Hourly database dumps (kept 48 h), one per day kept 30 days, and — when
+  # BACKUP_OFFSITE is set — an encrypted copy of each daily dump off the server.
+  backup:
+    <<: *service
+    image: watchtogether-backup:current
+    build: ./backup
+    environment:
+      PGHOST: postgres
+      PGUSER: watchtogether
+      PGPASSWORD: ${POSTGRES_PASSWORD}
+      PGDATABASE: watchtogether
+      BACKUP_KEEP_HOURS: ${BACKUP_KEEP_HOURS:-48}
+      BACKUP_KEEP_DAYS: ${BACKUP_KEEP_DAYS:-30}
+      BACKUP_OFFSITE: ${BACKUP_OFFSITE:-}
+      BACKUP_OFFSITE_KEEP_DAYS: ${BACKUP_OFFSITE_KEEP_DAYS:-90}
+      BACKUP_PASSPHRASE: ${BACKUP_PASSPHRASE:-}
+      # Off-site storage (rclone). Oracle Object Storage / Cloudflare R2 = s3; Backblaze = b2.
+      RCLONE_CONFIG_OFFSITE_TYPE: ${RCLONE_CONFIG_OFFSITE_TYPE:-}
+      RCLONE_CONFIG_OFFSITE_PROVIDER: ${RCLONE_CONFIG_OFFSITE_PROVIDER:-}
+      RCLONE_CONFIG_OFFSITE_ENDPOINT: ${RCLONE_CONFIG_OFFSITE_ENDPOINT:-}
+      RCLONE_CONFIG_OFFSITE_REGION: ${RCLONE_CONFIG_OFFSITE_REGION:-}
+      RCLONE_CONFIG_OFFSITE_ACCESS_KEY_ID: ${RCLONE_CONFIG_OFFSITE_ACCESS_KEY_ID:-}
+      RCLONE_CONFIG_OFFSITE_SECRET_ACCESS_KEY: ${RCLONE_CONFIG_OFFSITE_SECRET_ACCESS_KEY:-}
+      RCLONE_CONFIG_OFFSITE_ACCOUNT: ${RCLONE_CONFIG_OFFSITE_ACCOUNT:-}
+      RCLONE_CONFIG_OFFSITE_KEY: ${RCLONE_CONFIG_OFFSITE_KEY:-}
+    volumes:
+      - ${BACKUP_DIR:-./backups}:/backups
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+volumes:
+  postgres-data:
+  caddy-data:
+  caddy-config:

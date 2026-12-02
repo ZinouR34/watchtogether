@@ -1,0 +1,8 @@
+# Files that run on Linux (the server, containers) keep LF line endings, even when
+# the repository is checked out on Windows.
+*.sh text eol=lf
+Caddyfile text eol=lf
+Dockerfile text eol=lf
+deploy/** text eol=lf
+# Windows PowerShell scripts keep CRLF.
+*.ps1 text eol=crlf

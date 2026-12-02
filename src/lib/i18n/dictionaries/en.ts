@@ -60,7 +60,6 @@ export const en = {
     userSettings: "User settings",
     copyUsername: "Copy username",
     usernameCopied: "Username copied — send it to a friend so they can add you.",
-    switchServer: "Switch server",
   },
   friends: {
     title: "Friends",

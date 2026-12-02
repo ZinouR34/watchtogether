@@ -3,7 +3,6 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { useSpeakingParticipants } from "@livekit/components-react";
 import {
   ChevronDown,
   HeadphoneOff,
@@ -28,6 +27,7 @@ import {
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { UserAvatar } from "@/components/user-avatar";
 import { useVoice } from "@/components/voice/voice-context";
+import { useRoomSnapshot } from "@/hooks/use-media-room";
 import { format, useT } from "@/lib/i18n/client";
 import { cn } from "@/lib/utils";
 import type { ChannelDto, ChannelTypeDto, GroupSummaryDto, VoiceMemberDto } from "@/types/api";
@@ -456,9 +456,9 @@ function VoiceMembers({ members, speakingEnabled }: { members: VoiceMemberDto[];
   );
 }
 
-/** Only for the channel we're in: LiveKit tells us who is speaking. */
+/** Only for the channel we're in: the media server tells us who is speaking. */
 function SpeakingList({ members }: { members: VoiceMemberDto[] }) {
-  const speaking = new Set(useSpeakingParticipants().map((p) => p.identity));
+  const { speaking } = useRoomSnapshot(useVoice().room);
   return members.map((m) => <VoiceMemberRow key={m.user.id} member={m} speaking={speaking.has(m.user.id)} />);
 }
 

@@ -19,3 +19,5 @@ docker-compose*.yml
 playwright.config.ts
 vitest.config.mts
 desktop
+media-server/node_modules
+media-server/test

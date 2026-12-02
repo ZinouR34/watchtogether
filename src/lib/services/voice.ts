@@ -3,8 +3,8 @@ import { VOICE_CHANNEL_CAPACITY } from "@/lib/constants";
 import { db } from "@/lib/db/client";
 import { getEnv } from "@/lib/env";
 import { AppError } from "@/lib/errors";
-import { getMediaGateway } from "@/lib/livekit/gateway";
-import { createVoiceToken } from "@/lib/livekit/tokens";
+import { getMediaGateway } from "@/lib/media/gateway";
+import { createVoiceToken } from "@/lib/media/tokens";
 import { enforceRateLimit, LIMITS } from "@/lib/rate-limit";
 import { hub, type VoiceEntry } from "@/lib/realtime/hub";
 import type { VoiceStateInput } from "@/lib/validation/social";
@@ -36,7 +36,7 @@ export async function broadcastVoiceChannel(groupId: string, channelId: string) 
 
 /**
  * Media token for one voice channel. Membership and capacity are checked here;
- * what the member may publish (voice + screen) is enforced by the SFU via the grant.
+ * what the member may publish (voice + screen) is enforced by the media server.
  */
 export async function issueVoiceToken(actor: Actor, channelId: string): Promise<VoiceTokenDto> {
   await enforceRateLimit(`voice-token:${actor.id}`, LIMITS.voiceTokenPerUser.limit, LIMITS.voiceTokenPerUser.windowMs);
@@ -44,18 +44,17 @@ export async function issueVoiceToken(actor: Actor, channelId: string): Promise<
   const others = hub.voiceMembers(channelId).filter((e) => e.user.id !== actor.id).length;
   if (others >= VOICE_CHANNEL_CAPACITY) throw new AppError("VOICE_CHANNEL_FULL");
 
-  await getMediaGateway().ensureRoom(channelId);
   const env = getEnv();
   const user = toUserDto(actor);
-  const token = await createVoiceToken({
-    apiKey: env.LIVEKIT_API_KEY,
-    apiSecret: env.LIVEKIT_API_SECRET,
+  const token = createVoiceToken({
+    secret: env.MEDIA_SECRET,
     channelId,
     identity: actor.id,
     name: actor.name,
-    metadata: { avatar: user.avatar, username: actor.username },
+    username: actor.username,
+    avatar: user.avatar,
   });
-  return { token, serverUrl: env.NEXT_PUBLIC_LIVEKIT_URL, identity: actor.id, channelId, groupId: channel.groupId };
+  return { token, serverUrl: env.NEXT_PUBLIC_MEDIA_URL, identity: actor.id, channelId, groupId: channel.groupId };
 }
 
 /**
@@ -90,7 +89,7 @@ export async function setVoiceState(actor: Actor, input: VoiceStateInput) {
 
 /**
  * Take people out of voice (left/removed from the group, channel or group
- * deleted): update everyone's sidebar and disconnect them from the SFU.
+ * deleted): update everyone's sidebar and disconnect them from the media server.
  */
 export async function evictFromVoice(entries: VoiceEntry[], options: { notifyGroup: boolean }) {
   const gateway = getMediaGateway();
@@ -100,7 +99,7 @@ export async function evictFromVoice(entries: VoiceEntry[], options: { notifyGro
   await Promise.allSettled([...channels].map(([channelId, groupId]) => broadcastVoiceChannel(groupId, channelId)));
 }
 
-/** LiveKit webhook: someone's media connection ended (crash, network loss, kicked). */
+/** Media server webhook: someone's media connection ended (crash, network loss, kicked). */
 export async function onVoiceParticipantLeft(channelId: string, userId: string) {
   const entry = hub.getVoice(userId);
   if (entry?.channelId !== channelId) return;

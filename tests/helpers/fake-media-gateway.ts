@@ -1,8 +1,8 @@
-import type { MediaGateway } from "@/lib/livekit/gateway";
+import type { MediaGateway } from "@/lib/media/gateway";
 
 /**
  * In-memory MediaGateway for integration tests: records every control-plane call
- * and lets tests simulate who is connected to a voice channel on the SFU.
+ * and lets tests simulate who is connected to a voice channel on the media server.
  */
 export class FakeMediaGateway implements MediaGateway {
   connected = new Map<string, string[]>();
@@ -28,9 +28,6 @@ export class FakeMediaGateway implements MediaGateway {
     return this.calls.filter((c) => c.method === method);
   }
 
-  async ensureRoom(channelId: string) {
-    this.record("ensureRoom", channelId);
-  }
   async listParticipants(channelId: string) {
     this.record("listParticipants", channelId);
     return [...(this.connected.get(channelId) ?? [])];

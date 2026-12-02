@@ -6,7 +6,7 @@ import type { CaptureSelection, DesktopBridge } from "../../../src/lib/desktop/c
  * narrow IPC request that the main process re-validates (sender origin, input
  * shape) — nothing from Node or Electron leaks into the page.
  *
- * - On the bundled connect screen (file://) it exposes `watchTogetherConnect`.
+ * - On the bundled offline screen (file://) it exposes `watchTogetherOffline`.
  * - On the WatchTogether server it exposes `watchTogetherDesktop` (DesktopBridge).
  */
 
@@ -16,10 +16,9 @@ function arg(name: string): string | undefined {
 }
 
 if (location.protocol === "file:") {
-  contextBridge.exposeInMainWorld("watchTogetherConnect", {
-    getState: () => ipcRenderer.invoke("wt:connect:state"),
-    open: (input: string) => ipcRenderer.invoke("wt:connect:open", String(input)),
-    forget: (origin: string) => ipcRenderer.invoke("wt:connect:forget", String(origin)),
+  contextBridge.exposeInMainWorld("watchTogetherOffline", {
+    getState: () => ipcRenderer.invoke("wt:offline:state"),
+    retry: () => ipcRenderer.invoke("wt:offline:retry"),
   });
 } else {
   const bridge: DesktopBridge = {
@@ -47,7 +46,6 @@ if (location.protocol === "file:") {
         };
       },
     },
-    switchServer: () => ipcRenderer.invoke("wt:app:switch-server"),
   };
   contextBridge.exposeInMainWorld("watchTogetherDesktop", bridge);
 }

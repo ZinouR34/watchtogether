@@ -95,16 +95,32 @@ describe("publish options", () => {
     expect(usesSimulcast(resolvePreset("1080p", 120), "vp8")).toBe(true);
     expect(usesSimulcast(resolvePreset("1080p", 60), "h264")).toBe(false);
     expect(usesSimulcast(resolvePreset("480p", 30), "vp8")).toBe(false); // 480p has no lower layer
-    const single = screenVideoPublishOptions(resolvePreset("1080p", 120), "h264");
-    expect(single.simulcast).toBe(false);
-    expect(single.screenShareSimulcastLayers).toEqual([]);
-    expect(single.screenShareEncoding).toMatchObject({ maxBitrate: 12_000_000, maxFramerate: 120 });
+    const single = screenVideoPublishOptions(resolvePreset("1080p", 120), "h264", { width: 1920, height: 1080 });
+    expect(single.codecMimeType).toBe("video/H264");
+    expect(single.encodings).toHaveLength(1);
+    expect(single.encodings?.[0]).toMatchObject({ scaleResolutionDownBy: 1, maxBitrate: 12_000_000, maxFramerate: 120 });
+    expect(single.layers).toEqual({ width: 1920, height: 1080, scales: [1] });
+  });
+
+  it("scales simulcast layers from the captured size, lowest first", () => {
+    const vp8 = screenVideoPublishOptions(resolvePreset("1080p", 60), "vp8", { width: 1920, height: 1080 });
+    expect(vp8.codecMimeType).toBe("video/VP8");
+    expect(vp8.encodings).toEqual([
+      expect.objectContaining({ scaleResolutionDownBy: 2, maxBitrate: 1_200_000, maxFramerate: 30 }),
+      expect.objectContaining({ scaleResolutionDownBy: 1, maxBitrate: 8_000_000, maxFramerate: 60 }),
+    ]);
+    expect(vp8.layers?.scales).toEqual([2, 1]);
+    // A small window: the "lower" layer would be nearly the same size, so it is not sent.
+    const small = screenVideoPublishOptions(resolvePreset("1080p", 60), "vp8", { width: 1000, height: 600 });
+    expect(small.encodings).toHaveLength(1);
   });
 
   it("keeps resolution at high frame rates and frame rate at 30 fps", () => {
     expect(degradationFor(resolvePreset("1080p", 30))).toBe("maintain-framerate");
     expect(degradationFor(resolvePreset("1080p", 60))).toBe("maintain-resolution");
-    expect(screenVideoPublishOptions(resolvePreset("720p", 120), "vp8").degradationPreference).toBe("maintain-resolution");
+    expect(screenVideoPublishOptions(resolvePreset("720p", 120), "vp8", { width: 1280, height: 720 }).degradationPreference).toBe(
+      "maintain-resolution",
+    );
   });
 
   it("estimates upload without the simulcast layer when it is not sent", () => {

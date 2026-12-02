@@ -1,8 +1,11 @@
-# Local development infrastructure: PostgreSQL + LiveKit SFU.
+# Local development infrastructure: PostgreSQL + the WatchTogether media server (our SFU).
 # Values are read from `.env` (run `npm run setup:env` first).
 #
-#   docker compose up -d          # start postgres + livekit
+#   docker compose up -d --build                 # start postgres + media
 #   docker compose --profile app up -d --build   # also run the production app container
+#
+# The media server runs in Docker even on Windows: its native mediasoup worker is
+# a Linux binary here (Windows Smart App Control blocks unsigned native workers).
 name: watchtogether
 
 services:
@@ -23,34 +26,23 @@ services:
       timeout: 5s
       retries: 10
 
-  livekit:
-    image: livekit/livekit-server:v1.13.11
+  media:
+    build:
+      context: .
+      dockerfile: media-server/Dockerfile
+    image: watchtogether-media:dev
     restart: unless-stopped
-    command: ["--node-ip", "${LIVEKIT_NODE_IP:-127.0.0.1}"]
     environment:
-      # The full server config is passed inline so secrets come from .env only.
-      LIVEKIT_CONFIG: |
-        port: 7880
-        log_level: info
-        rtc:
-          tcp_port: 7881
-          udp_port: 7882
-          use_external_ip: false
-        keys:
-          ${LIVEKIT_API_KEY:?run npm run setup:env}: ${LIVEKIT_API_SECRET:?run npm run setup:env}
-        room:
-          # Hard platform cap: 1 host + 10 viewers. Per-room capacity is enforced by the app.
-          max_participants: 11
-          empty_timeout: 600
-          departure_timeout: 30
-        webhook:
-          api_key: ${LIVEKIT_API_KEY}
-          urls:
-            - ${LIVEKIT_WEBHOOK_URL:-http://host.docker.internal:3000/api/livekit/webhook}
+      MEDIA_SECRET: ${MEDIA_SECRET:?run npm run setup:env}
+      # What browsers are told to send media to. 127.0.0.1 = this PC only; your LAN IP for other devices.
+      MEDIA_ANNOUNCED_ADDRESS: ${MEDIA_ANNOUNCED_ADDRESS:-127.0.0.1}
+      MEDIA_WEBHOOK_URL: ${MEDIA_WEBHOOK_URL:-http://host.docker.internal:3000/api/media/webhook}
+      MEDIA_LOG_LEVEL: ${MEDIA_LOG_LEVEL:-info}
     ports:
-      - "7880:7880"
-      - "7881:7881"
-      - "7882:7882/udp"
+      - "7880:7880" # signalling (ws://localhost:7880/rtc)
+      - "127.0.0.1:7879:7879" # control API, for the app server only
+      - "7881:7881/tcp" # WebRTC media over TCP
+      - "7882:7882/udp" # WebRTC media
     extra_hosts:
       - "host.docker.internal:host-gateway"
 
@@ -72,7 +64,7 @@ services:
       context: .
       target: runner
       args:
-        NEXT_PUBLIC_LIVEKIT_URL: ${NEXT_PUBLIC_LIVEKIT_URL}
+        NEXT_PUBLIC_MEDIA_URL: ${NEXT_PUBLIC_MEDIA_URL}
     restart: unless-stopped
     environment:
       APP_URL: ${APP_URL}
@@ -81,10 +73,9 @@ services:
       # Public base URL for Auth.js redirects (the container binds to 0.0.0.0).
       AUTH_URL: ${APP_URL}
       AUTH_TRUST_HOST: "true"
-      LIVEKIT_API_KEY: ${LIVEKIT_API_KEY}
-      LIVEKIT_API_SECRET: ${LIVEKIT_API_SECRET}
-      LIVEKIT_URL: http://livekit:7880
-      NEXT_PUBLIC_LIVEKIT_URL: ${NEXT_PUBLIC_LIVEKIT_URL}
+      MEDIA_SECRET: ${MEDIA_SECRET}
+      MEDIA_API_URL: http://media:7879
+      NEXT_PUBLIC_MEDIA_URL: ${NEXT_PUBLIC_MEDIA_URL}
       CRON_SECRET: ${CRON_SECRET}
       ROOM_CLEANUP_INTERVAL_MS: ${ROOM_CLEANUP_INTERVAL_MS:-300000}
       TRUST_PROXY: ${TRUST_PROXY:-false}
@@ -93,7 +84,7 @@ services:
     depends_on:
       migrate:
         condition: service_completed_successfully
-      livekit:
+      media:
         condition: service_started
 
 volumes:

@@ -5,16 +5,13 @@ const projectRoot = path.resolve(process.cwd());
 
 const isDev = process.env.NODE_ENV !== "production";
 
-/** Origins the browser may connect to for LiveKit signalling (ws/wss) and its HTTP fallbacks. */
-function liveKitConnectSources(): string[] {
-  const raw = process.env.NEXT_PUBLIC_LIVEKIT_URL;
+/** Origin the browser may open the media server's signalling WebSocket on (ws/wss). */
+function mediaConnectSources(): string[] {
+  const raw = process.env.NEXT_PUBLIC_MEDIA_URL;
   if (!raw) return [];
   try {
     const url = new URL(raw);
-    const secure = url.protocol === "wss:" || url.protocol === "https:";
-    const sources = [`${secure ? "wss" : "ws"}://${url.host}`, `${secure ? "https" : "http"}://${url.host}`];
-    if (url.hostname.endsWith(".livekit.cloud")) sources.push("wss://*.livekit.cloud", "https://*.livekit.cloud");
-    return sources;
+    return [`${url.protocol === "wss:" || url.protocol === "https:" ? "wss" : "ws"}://${url.host}`];
   } catch {
     return [];
   }
@@ -27,7 +24,7 @@ const contentSecurityPolicy = [
   "img-src 'self' data: blob:",
   "font-src 'self' data:",
   "media-src 'self' blob: mediastream:",
-  `connect-src 'self' ${liveKitConnectSources().join(" ")}`.trim(),
+  `connect-src 'self' ${mediaConnectSources().join(" ")}`.trim(),
   "worker-src 'self' blob:",
   "object-src 'none'",
   "base-uri 'self'",

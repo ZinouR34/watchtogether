@@ -1,0 +1,72 @@
+# WatchTogether on YOUR PC (Windows + Docker Desktop) until you have a server (VPS).
+#
+# The same stack as deploy/oracle (Caddy HTTPS, app, PostgreSQL, media server, hourly
+# backups), plus a DuckDNS updater that keeps <name>.duckdns.org pointed at your home
+# internet address. Don't run it by hand — use deploy/home/wt-server.ps1, which runs:
+#
+#   docker compose -p watchtogether-home --env-file D:\WatchTogether-Server\.env
+#     -f deploy/oracle/docker-compose.yml -f deploy/home/docker-compose.home.yml ...
+#
+# Your router must forward to this PC: TCP 80 + 443 (HTTPS), TCP 7891 + UDP 7892 (voice
+# and video). See docs/HOME-SERVER.md.
+name: watchtogether-home
+
+services:
+  # Own image names, so they are never mixed up with a deploy/oracle rehearsal build on
+  # this PC. The app's browser code has the media address built in, hence the tag.
+  # Built on the first start; `wt-server.ps1 update` rebuilds them.
+  app:
+    image: watchtogether-home-app:${MEDIA_DOMAIN:?set MEDIA_DOMAIN in the .env}
+    environment:
+      # Docker Desktop on Windows hides visitors' addresses: every request reaches Caddy
+      # from 172.17.0.1. Trusting that "IP" would turn the per-IP limits into limits for
+      # everyone together (10 sign-ups an hour for all friends; anyone could lock everyone
+      # out with wrong passwords). So the app skips per-IP limits here; per-account limits
+      # (logins per email, messages, invites...) still apply. A VPS sees real IPs again.
+      TRUST_PROXY: "false"
+  migrate:
+    image: watchtogether-home-migrate:current
+  backup:
+    image: watchtogether-home-backup:current
+
+  media:
+    image: watchtogether-home-media:current
+    environment:
+      # Different ports from the development media server (7881/7882, `npm run infra:up`),
+      # so both can run on this PC at the same time.
+      MEDIA_RTC_TCP_PORT: ${MEDIA_TCP_PORT:-7891}
+      MEDIA_RTC_UDP_PORT: ${MEDIA_UDP_PORT:-7892}
+      # A home IP changes from time to time: check every 5 minutes, restart on change.
+      MEDIA_ADDRESS_RECHECK_SECONDS: "300"
+    ports: !override
+      - "${MEDIA_TCP_PORT:-7891}:${MEDIA_TCP_PORT:-7891}/tcp"
+      - "${MEDIA_UDP_PORT:-7892}:${MEDIA_UDP_PORT:-7892}/udp"
+
+  # Tells DuckDNS this connection's current public IP every 5 minutes (it uses the IP
+  # the request comes from), so <name>.duckdns.org and live.<name>.duckdns.org follow
+  # your home IP. Logs only changes and errors.
+  duckdns:
+    image: curlimages/curl:8.11.1
+    restart: unless-stopped
+    logging:
+      driver: local
+      options:
+        max-size: "1m"
+        max-file: "2"
+    environment:
+      DUCKDNS_SUBDOMAIN: ${DUCKDNS_SUBDOMAIN:?set DUCKDNS_SUBDOMAIN in the .env}
+      DUCKDNS_TOKEN: ${DUCKDNS_TOKEN:?set DUCKDNS_TOKEN in the .env}
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - |
+        last=""
+        while :; do
+          answer=$$(curl -fsS --max-time 20 "https://www.duckdns.org/update?domains=$${DUCKDNS_SUBDOMAIN}&token=$${DUCKDNS_TOKEN}&verbose=true" 2>&1 | tr '\n' ' ')
+          case "$$answer" in
+            OK*) state="$${DUCKDNS_SUBDOMAIN}.duckdns.org -> $$(echo "$$answer" | cut -d' ' -f2)" ;;
+            KO*) state="refused (KO): check DUCKDNS_SUBDOMAIN and DUCKDNS_TOKEN in the .env" ;;
+            *) state="no answer: $$answer" ;;
+          esac
+          if [ "$$state" != "$$last" ]; then echo "$$(date -u +%FT%TZ) duckdns: $$state"; last="$$state"; fi
+          sleep 300
+        done

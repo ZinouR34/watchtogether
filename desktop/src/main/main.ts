@@ -15,8 +15,9 @@ import {
 } from "electron";
 import { join } from "node:path";
 import { registerCapture, systemAudioSupported } from "./capture";
-import { parseServerInput, type ServerTarget } from "./server";
-import { forgetServer, getSettings, rememberServer, updateSettings } from "./settings";
+import { PRODUCTION_SERVER_URL } from "./config";
+import { chooseServer, type ServerTarget } from "./server";
+import { getSettings, updateSettings } from "./settings";
 import {
   closeTheater,
   onTheaterClosed,
@@ -27,12 +28,12 @@ import {
   theaterState,
 } from "./theater";
 import {
-  assertConnectSender,
+  assertOfflineSender,
   assertTrustedSender,
-  connectPageUrl,
-  isConnectPageUrl,
+  isOfflinePageUrl,
   isTrustedOrigin,
   isTrustedUrl,
+  offlinePageUrl,
   setServerOrigin,
   staticDir,
 } from "./trust";
@@ -54,11 +55,15 @@ app.commandLine.appendSwitch("disable-features", "CalculateNativeWinOcclusion");
 app.setAppUserModelId("app.watchtogether.desktop");
 
 const APP_ICON = join(staticDir, "icon.png");
-/** Dev/test override: `electron . --wt-server=http://localhost:3000`. */
+/** Development override: `electron . --wt-server=http://localhost:3000` (ignored in packaged builds). */
 const serverOverride = app.commandLine.getSwitchValue("wt-server");
 
+type OfflineReason = "unreachable" | "not-configured";
+
 let mainWindow: BrowserWindow | null = null;
-let connectError: string | null = null;
+/** The server this app talks to (built in). Null only when the build has none. */
+let server: ServerTarget | null = null;
+let offline: { reason: OfflineReason; detail: string | null } = { reason: "unreachable", detail: null };
 
 // --- helpers -----------------------------------------------------------------
 
@@ -86,19 +91,17 @@ function restoreBounds() {
   return { bounds, maximized: state.maximized };
 }
 
-function showConnectScreen(error?: string): void {
+/** "Can't connect" screen with Retry (or "not set up" when the build has no server address). */
+function showOfflineScreen(reason: OfflineReason, detail: string | null): void {
   if (!mainWindow) return;
-  connectError = error ?? null;
-  setServerOrigin(null);
-  void mainWindow.loadURL(connectPageUrl).catch(ignoreAborted);
+  offline = { reason, detail };
+  void mainWindow.loadURL(offlinePageUrl).catch(ignoreAborted);
 }
 
-function openServer(target: ServerTarget): void {
-  if (!mainWindow) return;
-  connectError = null;
-  setServerOrigin(target.origin);
-  rememberServer(target.origin);
-  void mainWindow.loadURL(target.url).catch(ignoreAborted);
+function openServer(): void {
+  if (!mainWindow || !server) return;
+  setServerOrigin(server.origin);
+  void mainWindow.loadURL(server.url).catch(ignoreAborted);
 }
 
 // --- security ------------------------------------------------------------------
@@ -193,12 +196,12 @@ function createMainWindow(): BrowserWindow {
 
   const contents = win.webContents;
   contents.on("will-navigate", (event, url) => {
-    if (isTrustedUrl(url) || isConnectPageUrl(url)) return;
+    if (isTrustedUrl(url) || isOfflinePageUrl(url)) return;
     event.preventDefault();
     openExternal(url);
   });
   contents.on("will-redirect", (event, url) => {
-    if (isTrustedUrl(url) || isConnectPageUrl(url)) return;
+    if (isTrustedUrl(url) || isOfflinePageUrl(url)) return;
     event.preventDefault();
     openExternal(url);
   });
@@ -209,9 +212,13 @@ function createMainWindow(): BrowserWindow {
   });
   contents.on("did-fail-load", (_event, code, description, url, isMainFrame) => {
     if (!isMainFrame || code === -3 || !isTrustedUrl(url)) return; // -3 = ERR_ABORTED
-    showConnectScreen(
-      `Couldn't reach ${new URL(url).host} (${description}). Check the address, or ask the host whether the party is still running.`,
-    );
+    showOfflineScreen("unreachable", `${new URL(url).host}: ${description} (${code})`);
+  });
+  // The server answered, but with an outage page (deploy in progress, function crash…).
+  contents.on("did-navigate", (_event, url, httpResponseCode, httpStatusText) => {
+    if (httpResponseCode >= 500 && isTrustedUrl(url)) {
+      showOfflineScreen("unreachable", `${new URL(url).host}: ${httpResponseCode} ${httpStatusText}`.trim());
+    }
   });
   contents.on("render-process-gone", (_event, details) => {
     console.error("[renderer] gone", details.reason);
@@ -233,11 +240,7 @@ function buildMenu(): void {
   const template: MenuItemConstructorOptions[] = [
     {
       label: "&File",
-      submenu: [
-        { label: "Switch server…", accelerator: "CmdOrCtrl+Shift+S", click: () => showConnectScreen() },
-        { type: "separator" },
-        { role: "quit" },
-      ],
+      submenu: [{ role: "quit" }],
     },
     {
       label: "&Edit",
@@ -287,29 +290,18 @@ function buildMenu(): void {
 // --- IPC -------------------------------------------------------------------------
 
 function registerIpc(): void {
-  // Connect screen
-  ipcMain.handle("wt:connect:state", (event) => {
-    assertConnectSender(event);
-    return { recent: getSettings().recentServers, error: connectError, version: app.getVersion() };
+  // Offline screen
+  ipcMain.handle("wt:offline:state", (event) => {
+    assertOfflineSender(event);
+    return { ...offline, version: app.getVersion() };
   });
-  ipcMain.handle("wt:connect:open", (event, input: unknown) => {
-    assertConnectSender(event);
-    const result = parseServerInput(String(input ?? ""));
-    if (!result.ok) return result;
-    openServer(result.target);
-    return { ok: true };
-  });
-  ipcMain.handle("wt:connect:forget", (event, origin: unknown) => {
-    assertConnectSender(event);
-    if (typeof origin === "string") forgetServer(origin);
-    return getSettings().recentServers;
+  ipcMain.handle("wt:offline:retry", (event) => {
+    assertOfflineSender(event);
+    if (server) openServer();
+    else showOfflineScreen("not-configured", offline.detail);
   });
 
   // Web app
-  ipcMain.handle("wt:app:switch-server", (event) => {
-    assertTrustedSender(event);
-    showConnectScreen();
-  });
   ipcMain.handle("wt:theater:open-file", (event) => {
     assertTrustedSender(event);
     return mainWindow ? openTheaterFile(mainWindow) : null;
@@ -333,13 +325,22 @@ function registerIpc(): void {
 
 // --- lifecycle -------------------------------------------------------------------
 
+/**
+ * Opens straight into WatchTogether — the server address is built in, like any
+ * chat app. Signed-out people land on the sign-in page.
+ */
 function start(): void {
   mainWindow = createMainWindow();
-  const override = serverOverride ? parseServerInput(serverOverride) : null;
-  const saved = getSettings().server;
-  if (override?.ok) openServer(override.target);
-  else if (saved) openServer({ origin: saved, url: `${saved}/app` });
-  else showConnectScreen();
+  const choice = chooseServer(PRODUCTION_SERVER_URL, serverOverride, !app.isPackaged);
+  if (choice.ok) {
+    server = choice.target;
+    if (choice.source === "override") console.info("[server] development override:", server.origin);
+    openServer();
+  } else {
+    server = null;
+    setServerOrigin(null);
+    showOfflineScreen("not-configured", choice.error);
+  }
 }
 
 if (!app.requestSingleInstanceLock()) {

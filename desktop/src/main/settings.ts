@@ -1,21 +1,19 @@
 import { app } from "electron";
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { originOf } from "./server";
 
 export type WindowState = { x?: number; y?: number; width: number; height: number; maximized: boolean };
 
+/**
+ * Local app settings (userData/settings.json). The server address is NOT a setting:
+ * it is built into the app (config.ts). Older versions stored `server` and
+ * `recentServers` here; those keys are ignored and dropped on the next save.
+ */
 export type Settings = {
-  /** Origin of the last server the user connected to. */
-  server: string | null;
-  /** Most recent first, max 6. */
-  recentServers: string[];
   window: WindowState;
 };
 
 const DEFAULTS: Settings = {
-  server: null,
-  recentServers: [],
   window: { width: 1360, height: 860, maximized: false },
 };
 
@@ -25,15 +23,9 @@ const settingsFile = () => join(app.getPath("userData"), "settings.json");
 
 function sanitize(raw: unknown): Settings {
   const value = (raw ?? {}) as Partial<Record<keyof Settings, unknown>>;
-  const server = typeof value.server === "string" ? originOf(value.server) : null;
-  const recentServers = Array.isArray(value.recentServers)
-    ? value.recentServers.map((s) => (typeof s === "string" ? originOf(s) : null)).filter((s): s is string => !!s)
-    : [];
   const w = (value.window ?? {}) as Partial<Record<keyof WindowState, unknown>>;
   const num = (n: unknown) => (typeof n === "number" && Number.isFinite(n) ? Math.round(n) : undefined);
   return {
-    server,
-    recentServers: [...new Set(recentServers)].slice(0, 6),
     window: {
       x: num(w.x),
       y: num(w.y),
@@ -67,17 +59,4 @@ export function updateSettings(patch: Partial<Settings>): Settings {
     console.error("[settings] could not save", error);
   }
   return cache;
-}
-
-export function rememberServer(origin: string): void {
-  const recent = [origin, ...getSettings().recentServers.filter((s) => s !== origin)];
-  updateSettings({ server: origin, recentServers: recent });
-}
-
-export function forgetServer(origin: string): void {
-  const s = getSettings();
-  updateSettings({
-    server: s.server === origin ? null : s.server,
-    recentServers: s.recentServers.filter((r) => r !== origin),
-  });
 }

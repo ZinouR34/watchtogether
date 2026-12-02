@@ -12,7 +12,6 @@ import {
   MonitorUp,
   MonitorX,
   PhoneOff,
-  Server,
   Settings,
   Signal,
 } from "lucide-react";
@@ -182,11 +181,6 @@ export function UserPanel() {
               <Settings /> {t.common.settings}
             </Link>
           </DropdownMenuItem>
-          {voice.share.desktop && (
-            <DropdownMenuItem onSelect={() => void voice.share.desktop?.switchServer()}>
-              <Server /> {t.app.switchServer}
-            </DropdownMenuItem>
-          )}
           <DropdownMenuSeparator />
           <DropdownMenuItem variant="destructive" onSelect={() => void signOut({ redirectTo: "/login" })}>
             <LogOut /> {t.common.signOut}

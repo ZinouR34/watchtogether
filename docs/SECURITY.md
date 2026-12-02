@@ -12,14 +12,15 @@ review performed during Phase 6.
 | Route protection | Proxy redirect (optimistic) + server-side `requireUser` / `requireApiUser` on every page and API | `proxy.ts`, `lib/auth/session.ts` |
 | Authorization | Pure rule set (friendship, group membership, owner-only actions, last text channel, invite rules) used by all services; actor is always the session user, never a client-supplied id | `lib/services/permissions.ts` |
 | Private groups | Non-members get **404** for groups, channels, messages and voice tokens (no existence leak); you can only invite your **friends**, and they must accept | `services/groups.ts`, `services/invites.ts` |
-| Media permissions | Enforced by the SFU via token grants: members publish microphone + screen share only; nobody can publish data or change identity/metadata | `lib/livekit/tokens.ts`, `gateway.ts` |
-| Tokens | Generated server-side only, 1 h TTL, scoped to one voice channel; API secret never sent to clients | `/api/voice/token` |
+| Media permissions | Enforced by our media server from the signed join token: one room, one identity, publish microphone + screen + screen sound only (one track each, right kind); name/avatar come from the token; every request validated (zod) and rate-limited per socket | `lib/media/tokens.ts`, `media-server/src/room.ts`, `validation.ts` |
+| Tokens | HS256, signed server-side only with a key derived from `MEDIA_SECRET` (exact header required — no `alg: none`), 10 min to join, scoped to one voice channel; the secret never reaches clients | `/api/voice/token`, `lib/media/keys.ts` |
+| Media control API | Private port (7879, never published), bearer key derived from `MEDIA_SECRET`, constant-time comparison | `media-server/src/servers.ts` |
 | Live events | The event stream only carries events addressed to the signed-in user (group events to members, friend events to the two people involved, presence to friends / co-members); streams close on sign-out-everywhere / password change | `lib/realtime/hub.ts`, `services/audience.ts` |
 | Input validation | Zod on every body/param/query; display text stripped of control & bidi-override characters; ids and invite codes regex-checked | `lib/validation/*` |
 | XSS | React escaping only — no `dangerouslySetInnerHTML`; CSP; avatars are preset keys, no user URLs | `next.config.ts` |
 | CSRF | SameSite=Lax cookies + Origin / Sec-Fetch-Site check on every non-GET API call; JSON-only bodies | `lib/api/handler.ts` |
 | Rate limiting | Postgres fixed windows: login (per email, per IP), sign-up (per IP, per email), friend requests, group creation, group actions, invites, messages (8/10 s per user/channel + duplicate rejection), voice tokens and state, account changes | `lib/rate-limit.ts` |
-| Webhooks | LiveKit signature (JWT + body hash) verified; unsigned requests → 401 | `/api/livekit/webhook` |
+| Webhooks | HMAC-SHA256 over timestamp + body (own derived key), constant-time check, 5-minute replay window; unsigned/altered/old requests → 401 | `/api/media/webhook` |
 | Cron | Bearer secret compared in constant time | `/api/cron/cleanup` |
 | Headers | CSP, X-Frame-Options DENY, frame-ancestors 'none', nosniff, Referrer-Policy, Permissions-Policy (camera off; mic/display-capture self), HSTS in production | `next.config.ts` |
 | Errors | Uniform `{error:{code,message}}`; 500s log server-side and return a generic message | `lib/api/handler.ts` |
@@ -39,7 +40,7 @@ review performed during Phase 6.
 | 6 | Sign-up reveals whether an email or username is registered; "add friend" reveals whether a username exists | Accepted — usernames are public handles by design; both paths are rate-limited |
 | 7 | bcrypt only uses the first 72 bytes of a password | Accepted — limit documented; max password length is 128 characters |
 | 8 | CSP uses `'unsafe-inline'` for scripts (Next.js inline bootstrap) | Accepted — could move to nonce-based CSP (forces dynamic rendering of every page) |
-| 9 | Voice capacity check + connect is not atomic | Mitigated — LiveKit hard cap of 25 participants per voice room |
+| 9 | Voice capacity check + connect is not atomic | Mitigated — the media server enforces a hard cap of 25 people per voice room |
 | 10 | `npm audit`: 3 "high" advisories, all the same ReDoS in `effect` (GHSA-7589-6fvf-x4pw) reached via `prisma` → `@prisma/config` | Accepted — only the Prisma **CLI** parses its own trusted config with it; no user input reaches that code at runtime. npm's suggested fix downgrades to Prisma 6. Re-check on the next Prisma release |
 | 11 | Camera blocked by `Permissions-Policy: camera=()` | Intentional — the product never uses cameras (verified: a camera request from the app origin is denied) |
 
