@@ -4,3 +4,5 @@
 Caddyfile text eol=lf
 Dockerfile text eol=lf
 deploy/** text eol=lf
+# Windows PowerShell scripts keep CRLF.
+*.ps1 text eol=crlf

@@ -56,6 +56,7 @@ environment variables only:
 |---|---|---|
 | `MEDIA_SECRET` | — (required) | Same value as the app's. |
 | `MEDIA_ANNOUNCED_ADDRESS` | empty = discover via STUN | The public IP browsers send media to. Set it explicitly behind unusual NATs, or `127.0.0.1` for same-machine tests. |
+| `MEDIA_ADDRESS_RECHECK_SECONDS` | `0` (off) | With a discovered address: check it again every N seconds and restart the media server when it changed (home connections; the home server uses 300). |
 | `MEDIA_WEBHOOK_URL` | empty = off | The app's `/api/media/webhook` (e.g. `http://app:3000/api/media/webhook`). |
 | `MEDIA_SIGNAL_PORT` / `MEDIA_API_PORT` | 7880 / 7879 | Signalling (behind your TLS proxy) / private control API. |
 | `MEDIA_RTC_UDP_PORT` / `MEDIA_RTC_TCP_PORT` | 7882 / 7881 | All WebRTC media, every room. Open both in the firewall. |

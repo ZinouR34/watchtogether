@@ -3,7 +3,7 @@ import { loadConfig } from "./config.ts";
 import { log, setLogLevel } from "./log.ts";
 import { RoomRegistry } from "./rooms.ts";
 import { createApiServer, createSignalServer } from "./servers.ts";
-import { discoverPublicAddress } from "./stun.ts";
+import { discoverPublicAddress, watchPublicAddress } from "./stun.ts";
 import { createWebhook } from "./webhook.ts";
 
 /**
@@ -53,11 +53,22 @@ log.info(
     `media ${announcedAddress} udp/${config.rtcUdpPort} tcp/${config.rtcTcpPort}`,
 );
 
+// Home connections: when the public IP changes, browsers would keep sending media to
+// the old one. Exit, and Docker restarts us with the new address (restart policy).
+if (!config.announcedAddress && config.addressRecheckSeconds > 0) {
+  watchPublicAddress({
+    current: announcedAddress,
+    intervalMs: config.addressRecheckSeconds * 1000,
+    discover: () => discoverPublicAddress(config.stunServers),
+    onChange: (address) => shutdown(`public address changed (${announcedAddress} → ${address}), restarting`, 1),
+  });
+}
+
 let stopping = false;
-function shutdown(signalName: string) {
+function shutdown(reason: string, exitCode = 0) {
   if (stopping) return;
   stopping = true;
-  log.info(`${signalName}: closing rooms`);
+  log.info(`${reason}: closing rooms`);
   rooms.closeAll("server_shutdown");
   signal.wss.close();
   signal.http.close();
@@ -65,7 +76,7 @@ function shutdown(signalName: string) {
   // Let the "kicked" messages go out before the process ends.
   setTimeout(() => {
     worker.close();
-    process.exit(0);
+    process.exit(exitCode);
   }, 300);
 }
 process.on("SIGTERM", () => shutdown("SIGTERM"));

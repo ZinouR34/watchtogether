@@ -96,3 +96,39 @@ export async function discoverPublicAddress(servers: Array<{ host: string; port:
   }
   throw new Error(`Could not discover the public IP address (${errors.join("; ") || "no STUN servers"}). Set MEDIA_ANNOUNCED_ADDRESS.`);
 }
+
+/**
+ * Re-asks for the public address every `intervalMs` and calls `onChange` once when
+ * it differs from `current`. For home connections, whose IP changes from time to
+ * time: browsers would keep sending media to the old address. A failed check (no
+ * internet for a moment) is ignored. Returns a function that stops watching.
+ */
+export function watchPublicAddress(options: {
+  current: string;
+  intervalMs: number;
+  discover: () => Promise<string>;
+  onChange: (address: string) => void;
+}): () => void {
+  let stopped = false;
+  let checking = false;
+  const timer = setInterval(async () => {
+    if (checking || stopped) return;
+    checking = true;
+    try {
+      const address = await options.discover();
+      if (!stopped && address !== options.current) {
+        stopped = true;
+        clearInterval(timer);
+        options.onChange(address);
+      }
+    } catch {
+      // Try again at the next interval.
+    } finally {
+      checking = false;
+    }
+  }, options.intervalMs);
+  return () => {
+    stopped = true;
+    clearInterval(timer);
+  };
+}

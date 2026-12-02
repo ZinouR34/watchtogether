@@ -24,6 +24,12 @@ const schema = z.object({
    * server once at start-up, which is right for a cloud VM behind 1:1 NAT.
    */
   MEDIA_ANNOUNCED_ADDRESS: z.string().default(""),
+  /**
+   * With a discovered address: check it again every N seconds and restart the media
+   * server when it changed (home internet connections get a new IP from time to time).
+   * 0 = never (servers with a fixed IP).
+   */
+  MEDIA_ADDRESS_RECHECK_SECONDS: z.coerce.number().int().min(0).max(86_400).default(0),
   /** STUN servers used to discover the public address, "host:port" comma-separated. */
   MEDIA_STUN_SERVERS: z.string().default("stun.cloudflare.com:3478,stun.l.google.com:19302"),
   /** People in one voice channel (VOICE_CHANNEL_CAPACITY in the app). */
@@ -45,6 +51,8 @@ export type Config = {
   rtcTcpPort: number;
   listenIp: string;
   announcedAddress: string | null;
+  /** Seconds between public-address checks; 0 = off. */
+  addressRecheckSeconds: number;
   stunServers: Array<{ host: string; port: number }>;
   roomCapacity: number;
   webhookUrl: string | null;
@@ -84,6 +92,7 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
     rtcTcpPort: e.MEDIA_RTC_TCP_PORT,
     listenIp: e.MEDIA_LISTEN_IP,
     announcedAddress: e.MEDIA_ANNOUNCED_ADDRESS.trim() || null,
+    addressRecheckSeconds: e.MEDIA_ADDRESS_RECHECK_SECONDS,
     stunServers: parseStunServers(e.MEDIA_STUN_SERVERS),
     roomCapacity: e.MEDIA_ROOM_CAPACITY,
     webhookUrl: e.MEDIA_WEBHOOK_URL || null,

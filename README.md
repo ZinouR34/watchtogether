@@ -26,7 +26,7 @@ A desktop app for hanging out with friends: add friends by username, create
 - Next.js 16 (App Router) · React 19 · TypeScript · Tailwind 4 · shadcn/ui · Lucide.
 
 Docs: [Architecture](docs/ARCHITECTURE.md) · [Voice & screen share (media server)](docs/MEDIA.md) · [Desktop app](docs/DESKTOP.md) ·
-[Oracle server ($0)](docs/ORACLE.md) · [Deployment](docs/DEPLOYMENT.md) · [Security](docs/SECURITY.md) · [Testing report](docs/TESTING.md)
+[Oracle server ($0)](docs/ORACLE.md) · [Server on your PC](docs/HOME-SERVER.md) · [Deployment](docs/DEPLOYMENT.md) · [Security](docs/SECURITY.md) · [Testing report](docs/TESTING.md)
 
 ---
 
@@ -52,6 +52,15 @@ HTTPS and backups — runs on **one Oracle Cloud Always Free server** with Docke
 The desktop app has that server's address built in: friends open it, sign in or sign
 up, and they're together — nobody types an address. Step by step:
 **[docs/ORACLE.md](docs/ORACLE.md)** (setup in `deploy/oracle/`).
+
+### No server yet? Host it on your PC
+
+Until you have a VPS, your Windows PC can be the server: the same stack in Docker Desktop,
+reachable at a free DuckDNS address (`https://<name>.duckdns.org`) through port forwarding
+on your router. `npm run server:setup` once, then `npm run server:start` (or the
+"WatchTogether Server" Desktop icon from `npm run server:shortcut`). Moving to a VPS later
+keeps the same address, so friends keep their app. Step by step:
+**[docs/HOME-SERVER.md](docs/HOME-SERVER.md)** (setup in `deploy/home/`).
 
 ### Desktop app (Windows)
 
@@ -90,7 +99,9 @@ devices need HTTPS for the app (e.g. a TLS reverse proxy — see the deployment 
 | `npm run test:e2e` | Playwright end-to-end tests (builds and serves the app on :3100) |
 | `npm run test:media` | Playwright real-media tests through our media server |
 | `npm run desktop` / `desktop:dev` | Desktop app (built-in server address) / desktop app on localhost:3000 |
-| `npm run desktop:install` / `desktop:dist` | Install the desktop app's tooling / build the Windows installer |
+| `npm run desktop:install` / `desktop:dist` / `desktop:zip` | Install the desktop app's tooling / build the Windows installer / build a portable zip |
+| `npm run server:setup` / `server:start` / `server:stop` | Home server on this PC: create its settings (once) / start / stop it ([guide](docs/HOME-SERVER.md)) |
+| `npm run server:status` / `server:logs` / `server:backup` / `server:update` / `server:shortcut` | Home server: checks / logs / backup now / rebuild with the latest code / Desktop icon |
 | `npm run desktop:shortcut` | Desktop + Start-menu shortcut that opens the desktop app (no installer needed) |
 
 ## Environment

@@ -113,6 +113,9 @@ Muting pauses it (`pauseProducer`): nothing is sent, and everyone sees the muted
   `npm run media:test` runs its unit tests, `npm run media:logs` follows its log.
 - **Production:** the `media` service in `deploy/oracle/docker-compose.yml`. It asks a STUN
   server for the VM's public IP at start-up (`MEDIA_ANNOUNCED_ADDRESS` overrides it).
+- **On your PC** ([HOME-SERVER.md](HOME-SERVER.md)): the same service on ports 7891/tcp +
+  7892/udp; it re-checks the public IP every 5 minutes (`MEDIA_ADDRESS_RECHECK_SECONDS`)
+  and exits when it changed, so Docker restarts it with the new address.
 - Settings: see [DEPLOYMENT.md](DEPLOYMENT.md#4-media-server).
 
 ## Debugging

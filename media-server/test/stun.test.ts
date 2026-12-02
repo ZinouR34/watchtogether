@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { createSocket, type Socket } from "node:dgram";
 import { after, before, describe, it } from "node:test";
-import { buildBindingRequest, discoverPublicAddress, parseBindingResponse, queryPublicAddress } from "../src/stun.ts";
+import { buildBindingRequest, discoverPublicAddress, parseBindingResponse, queryPublicAddress, watchPublicAddress } from "../src/stun.ts";
 
 const COOKIE = 0x2112a442;
 
@@ -62,6 +62,47 @@ describe("STUN binding", () => {
       } finally {
         silent.close();
       }
+    });
+  });
+
+  describe("watching for a new public address", () => {
+    const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+    it("reports a change once, after failed and unchanged checks", async () => {
+      const answers: Array<string | Error> = [new Error("offline"), "203.0.113.9", "198.51.100.20", "198.51.100.30"];
+      const changes: string[] = [];
+      const stop = watchPublicAddress({
+        current: "203.0.113.9",
+        intervalMs: 5,
+        discover: async () => {
+          const next = answers.shift() ?? "198.51.100.40";
+          if (next instanceof Error) throw next;
+          return next;
+        },
+        onChange: (address) => changes.push(address),
+      });
+      await wait(80);
+      stop();
+      assert.deepEqual(changes, ["198.51.100.20"]);
+    });
+
+    it("stops checking when stopped", async () => {
+      let checks = 0;
+      const stop = watchPublicAddress({
+        current: "203.0.113.9",
+        intervalMs: 5,
+        discover: async () => {
+          checks += 1;
+          return "203.0.113.9";
+        },
+        onChange: () => assert.fail("no change expected"),
+      });
+      await wait(30);
+      stop();
+      const seen = checks;
+      await wait(30);
+      assert.ok(seen > 0);
+      assert.equal(checks, seen);
     });
   });
 });
